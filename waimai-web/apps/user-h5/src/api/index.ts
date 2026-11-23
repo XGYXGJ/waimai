@@ -16,6 +16,9 @@ export const apiSearchDishes = (keyword: string) => get('/merchant/search-dishes
 // 推荐
 export const apiDailyRecommend = (lng?: number, lat?: number) => get('/recommend/daily', { lng, lat });
 
+// 竞价大厅（首页「本周星选」展示位，价高者得）
+export const apiHallWinners = () => get('/merchant/hall/winners');
+
 // 购物车
 export const apiCartList = () => get<{ records: CartItem[]; merchantId?: number; deliveryFee?: number; packageFee?: number }>('/cart');
 export const apiCartAdd = (dishId: number, quantity = 1) => post('/cart/add', null, { params: { dishId, quantity } });

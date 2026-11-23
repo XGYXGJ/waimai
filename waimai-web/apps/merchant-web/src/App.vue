@@ -9,6 +9,7 @@
         <el-menu-item index="/shop"><el-icon><Shop /></el-icon>店铺设置</el-menu-item>
         <el-menu-item index="/coupons"><el-icon><Ticket /></el-icon>优惠券</el-menu-item>
         <el-menu-item index="/bid"><el-icon><TrendCharts /></el-icon>竞价投放</el-menu-item>
+        <el-menu-item index="/hall"><el-icon><Trophy /></el-icon>竞价大厅</el-menu-item>
         <el-menu-item index="/forecast"><el-icon><DataAnalysis /></el-icon>销量预测</el-menu-item>
         <el-menu-item index="/reviews"><el-icon><ChatDotRound /></el-icon>评价管理</el-menu-item>
         <el-menu-item index="/im"><el-icon><ChatLineRound /></el-icon>顾客会话</el-menu-item>

@@ -18,6 +18,7 @@ public class AdminController {
 
     private final AdminService adminService;
     private final OperationLogService operationLogService;
+    private final com.waimai.service.BidHallService bidHallService;
 
     /* ---------- 商户 ---------- */
 
@@ -101,6 +102,20 @@ public class AdminController {
     public R<Void> auditCampaign(@PathVariable Long id, @RequestBody WebDTO.AuditReq req) {
         adminService.auditCampaign(id, req.getPass());
         return R.ok();
+    }
+
+    /* ---------- 竞价大厅 ---------- */
+
+    /** 本周实时出价榜（价高者得，前三名上首页「本周星选」） */
+    @GetMapping("/hall")
+    public R<Map<String, Object>> bidHall() {
+        return R.ok(bidHallService.adminBoard());
+    }
+
+    /** 历史周中标存档 */
+    @GetMapping("/hall/history")
+    public R<?> bidHallHistory() {
+        return R.ok(bidHallService.history());
     }
 
     /* ---------- 数据大屏 ---------- */

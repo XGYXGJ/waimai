@@ -43,6 +43,10 @@ export const apiCampaigns = () => get('/merchant/campaigns');
 export const apiCreateCampaign = (data: any) => post('/merchant/campaign', data);
 export const apiCampaignStatus = (id: number, status: number) => post(`/merchant/campaign/${id}/status`, null, { params: { status } });
 
+/* ---------- 竞价大厅（每周 3 个首页星选位，价高者得） ---------- */
+export const apiBidHall = () => get('/merchant/hall');
+export const apiBidHallOffer = (amount: number) => post('/merchant/hall/offer', { amount });
+
 export const apiForecast = () => get('/merchant/forecast');
 
 export const apiReviews = () => get('/review/my');

@@ -107,6 +107,12 @@ public class WebDTO {
     }
 
     @Data
+    public static class HallOfferReq {
+        /** 本周出价（元/周） */
+        private Double amount;
+    }
+
+    @Data
     public static class ChatSendReq {
         private String content;
     }

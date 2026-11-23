@@ -20,6 +20,7 @@ public class MerchantController {
     private final DishService dishService;
     private final CouponService couponService;
     private final BidService bidService;
+    private final BidHallService bidHallService;
     private final AiService aiService;
 
     /* ---------- 用户端：商家浏览（公开） ---------- */
@@ -176,6 +177,30 @@ public class MerchantController {
     @PostMapping("/campaign/{id}/status")
     public R<Void> campaignStatus(@PathVariable Long id, @RequestParam Integer status) {
         bidService.updateStatus(UserContext.userId(), id, status);
+        return R.ok();
+    }
+
+    /* ---------- 用户端：竞价大厅展示位（公开） ---------- */
+
+    /** 首页「本周星选」：当前周出价 Top3，价高者得 */
+    @PublicApi
+    @GetMapping("/hall/winners")
+    public R<?> hallWinners() {
+        return R.ok(bidHallService.winnersView());
+    }
+
+    /* ---------- 商户端：竞价大厅 ---------- */
+
+    @RequireRole("MERCHANT")
+    @GetMapping("/hall")
+    public R<Map<String, Object>> bidHall() {
+        return R.ok(bidHallService.merchantView(UserContext.userId()));
+    }
+
+    @RequireRole("MERCHANT")
+    @PostMapping("/hall/offer")
+    public R<Void> bidHallOffer(@RequestBody WebDTO.HallOfferReq req) {
+        bidHallService.offer(UserContext.userId(), req.getAmount());
         return R.ok();
     }
 

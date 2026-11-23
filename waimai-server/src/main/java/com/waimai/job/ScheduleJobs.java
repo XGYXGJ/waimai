@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.waimai.config.RabbitMQConfig;
 import com.waimai.entity.*;
 import com.waimai.mapper.*;
+import com.waimai.service.BidHallService;
 import com.waimai.service.OrderService;
 import com.waimai.service.TrackService;
 import com.waimai.websocket.WsPusher;
@@ -39,6 +40,7 @@ public class ScheduleJobs {
     private final StringRedisTemplate redis;
     private final OrderService orderService;
     private final TrackService trackService;
+    private final BidHallService bidHallService;
     private final WsPusher wsPusher;
 
     /* ---------- ItemCF 相似度（每日 3:00） ---------- */
@@ -232,6 +234,22 @@ public class ScheduleJobs {
         }
         if (pushed > 0) {
             log.info("[job] rider locations broadcast, active={}, pushed={}", active.size(), pushed);
+        }
+    }
+
+    /* ---------- 竞价大厅周结算（每周一 00:05） ---------- */
+
+    /**
+     * 把上一周竞价大厅的最终榜单（价高者得，前三名）固化存档到 hall_winner，供管理端回溯。
+     * 展示位的实时排名不依赖本任务：商户随时出价/改价即时生效。
+     */
+    @Scheduled(cron = "0 5 0 ? * MON")
+    public void settleBidHall() {
+        try {
+            bidHallService.settleLastWeek();
+            log.info("[job] bid hall weekly settle done, week={}", bidHallService.lastWeekKey());
+        } catch (Exception e) {
+            log.warn("[job] bid hall settle failed: {}", e.getMessage());
         }
     }
 

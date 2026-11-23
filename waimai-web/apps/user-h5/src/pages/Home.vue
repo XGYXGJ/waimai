@@ -47,6 +47,30 @@
       </button>
     </nav>
 
+    <!-- 本周星选（竞价大厅展示位，价高者得） -->
+    <section class="section" v-if="winners.length">
+      <div class="section-head">
+        <h2 class="section-title">本周星选</h2>
+        <span class="section-sub">商家竞价上榜</span>
+      </div>
+      <div class="rec-scroll">
+        <article
+          class="star-card"
+          v-for="w in winners"
+          :key="w.merchantId"
+          @click="goMerchant(w.merchantId)"
+        >
+          <span class="star-badge" :class="`star-badge--${w.rank}`">TOP {{ w.rank }}</span>
+          <h3 class="star-name">{{ w.shopName }}</h3>
+          <div class="star-meta">
+            <span class="star-score">{{ w.rating || 4.5 }}</span>
+            <span class="star-dot">·</span>
+            <span>月售 {{ w.monthlySales || 0 }}</span>
+          </div>
+        </article>
+      </div>
+    </section>
+
     <!-- AI 每日推荐 -->
     <section class="section" v-if="recommends.length">
       <div class="section-head">
@@ -128,7 +152,7 @@
 import { ref, onMounted, computed } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast } from 'vant';
-import { apiHome, apiMerchantList, apiDailyRecommend, apiSaveSearch, apiCartList } from '@/api';
+import { apiHome, apiMerchantList, apiDailyRecommend, apiHallWinners, apiSaveSearch, apiCartList } from '@/api';
 import { getSavedLocation, setSavedLocation, locationLabel } from '@waimai/shared';
 import type { Merchant, RecommendItem } from '@waimai/shared';
 
@@ -173,6 +197,7 @@ const locationText = ref(cachedLocation ? locationLabel(cachedLocation) : '定�
 
 const categories = ref<any[]>([]);
 const recommends = ref<RecommendItem[]>([]);
+const winners = ref<any[]>([]);
 const merchants = ref<Merchant[]>([]);
 const loading = ref(true);
 const sortType = ref('综合');
@@ -239,6 +264,16 @@ async function loadRecommend() {
   } catch {}
 }
 
+/** 本周星选：竞价大厅 Top3，失败/为空时整块隐藏 */
+async function loadWinners() {
+  try {
+    const data: any = await apiHallWinners();
+    winners.value = data || [];
+  } catch {
+    winners.value = [];
+  }
+}
+
 function locate(manual = false) {
   if (!navigator.geolocation) {
     locationText.value = locationLabel(getSavedLocation());
@@ -256,6 +291,7 @@ function locate(manual = false) {
       if (manual) showToast('定位已刷新');
       loadHome();
       loadRecommend();
+      loadWinners();
       loadMerchants();
     },
     () => {
@@ -280,6 +316,7 @@ onMounted(() => {
     // 有缓存：直接用上次刷新的位置，不再自动定位（直到用户手动点击刷新）
     loadHome();
     loadRecommend();
+    loadWinners();
   } else {
     // 无缓存：首次进入自动定位一次
     locate();
@@ -546,6 +583,69 @@ onMounted(() => {
 
 .rec-go {
   color: var(--wm-primary);
+}
+
+/* ---------------- 本周星选（竞价大厅） ---------------- */
+.star-card {
+  flex: 0 0 168px;
+  position: relative;
+  padding: var(--wm-space-3);
+  padding-top: var(--wm-space-4);
+  border: 1px solid var(--wm-primary-100);
+  border-radius: var(--wm-radius-md);
+  background: var(--wm-bg-card);
+  cursor: pointer;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.star-card:active {
+  transform: scale(0.98);
+  box-shadow: var(--wm-shadow-1);
+}
+
+.star-badge {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 1px var(--wm-space-2);
+  border-radius: var(--wm-radius-md) 0 var(--wm-radius-md) 0;
+  background: var(--wm-primary);
+  color: #fff;
+  font-size: var(--wm-font-xs);
+  line-height: 18px;
+  font-weight: 600;
+}
+
+.star-badge--1 {
+  background: #e6a23c;
+}
+
+.star-name {
+  margin-top: var(--wm-space-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--wm-font-md);
+  font-weight: 600;
+  color: var(--wm-text-1);
+}
+
+.star-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--wm-space-1);
+  margin-top: var(--wm-space-1);
+  font-size: var(--wm-font-sm);
+  color: var(--wm-text-3);
+}
+
+.star-score {
+  color: var(--wm-primary);
+  font-weight: 600;
+}
+
+.star-dot {
+  color: var(--wm-text-4);
 }
 
 /* ---------------- 商家列表 ---------------- */

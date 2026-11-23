@@ -22,6 +22,10 @@ export const apiDeleteReview = (id: number) => del(`/admin/reviews/${id}`);
 
 export const apiAuditCampaign = (id: number, pass: boolean) => put(`/admin/bid-campaigns/${id}/audit`, { pass });
 
+// ---- 竞价大厅（每周 3 个首页星选位，价高者得） ----
+export const apiBidHall = () => get('/admin/hall');
+export const apiBidHallHistory = () => get('/admin/hall/history');
+
 export const apiConfigs = () => get('/admin/config');
 export const apiUpdateConfig = (key: string, configValue: string) => put(`/admin/config/${key}`, { configValue });
 
