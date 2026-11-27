@@ -1,12 +1,15 @@
-"""POST /ai/recommend 每日推荐理由。"""
+"""POST /ai/recommend  — 推荐理由生成（带用户画像、CTR、来源上下文）。"""
 import json
+import logging
 
-from fastapi import APIRouter, HTTPException, Header, Depends
+from fastapi import APIRouter, Depends, Header, HTTPException
 
 from ..config import settings
 from ..llm.client import get_llm, parse_json, LlmError
 from ..llm.prompts import RECOMMEND_SYSTEM
+from ..svc.scheduler import get_redis_client
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -17,25 +20,65 @@ def verify_token(x_internal_token: str = Header(default="")):
 
 @router.post("/recommend")
 def recommend(payload: dict, _: str = Depends(verify_token)):
-    # 同步 def（不要 async）：LLM 调用是阻塞的，交给 FastAPI 线程池执行
+    """
+    payload:
+      candidates:  [{dishId, dishName, price, source, ctr, tags, merchantName}, ...]
+      userProfile: {tag→score}  # 用户画像（可选）
+      context:     {time, lat, lng}
+      userId:      int（可选，用于读 Redis 画像兜底）
+    """
     candidates = payload.get("candidates") or []
-    context = payload.get("context") or {}
-    profile = payload.get("userProfile") or {}
+    profile    = payload.get("userProfile") or {}
+    context    = payload.get("context") or {}
+    user_id    = payload.get("userId")
+
+    # 画像为空时，尝试从 Redis 读取（Java 侧也会传，这里做双保险）
+    if not profile and user_id:
+        try:
+            r = get_redis_client()
+            profile = r.hgetall(f"user:profile:{user_id}") or {}
+        except Exception:
+            profile = {}
+
+    # 构造给 LLM 的输入（只传必要字段，节省 token）
+    slim_candidates = []
+    for c in candidates[:10]:    # 最多10个，避免 prompt 过长
+        slim_candidates.append({
+            "dishId":      c.get("dishId"),
+            "dishName":    c.get("dishName"),
+            "source":      c.get("source", "HOT"),
+            "ctr":         round(float(c.get("ctr") or 0), 3),
+            "tags":        c.get("tags") or [],
+            "merchantName": c.get("merchantName", ""),
+        })
+
+    # 用户画像只取 top 10 标签（非分类标签）
+    top_tags = sorted(
+        [(k, float(v)) for k, v in profile.items() if not k.startswith("cat:")],
+        key=lambda x: x[1], reverse=True
+    )[:10]
+    slim_profile = {k: round(v, 2) for k, v in top_tags}
 
     user_msg = {
-        "candidates": candidates,
-        "userProfile": profile,
-        "context": context,
+        "candidates":  slim_candidates,
+        "userProfile": slim_profile,
+        "context":     context,
     }
     messages = [
         {"role": "system", "content": RECOMMEND_SYSTEM},
-        {"role": "user", "content": json.dumps(user_msg, ensure_ascii=False)},
+        {"role": "user",   "content": json.dumps(user_msg, ensure_ascii=False)},
     ]
     try:
-        raw = get_llm().chat(messages, json_mode=True, max_tokens=500)
+        raw   = get_llm().chat(messages, json_mode=True, max_tokens=600)
         items = parse_json(raw)
         if isinstance(items, dict) and "items" in items:
             items = items["items"]
+        if not isinstance(items, list):
+            raise ValueError("返回格式不是数组")
         return {"items": items, "degraded": False}
-    except Exception:      # noqa: BLE001  解析失败/模型全挂 → 交给后端走非 AI 排序
+    except LlmError as e:
+        logger.warning("推荐理由 LLM 全降级: %s", e)
+        return {"items": [], "degraded": True}
+    except Exception as e:
+        logger.warning("推荐理由解析失败: %s", e)
         return {"items": [], "degraded": True}

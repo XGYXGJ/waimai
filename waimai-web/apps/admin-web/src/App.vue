@@ -13,6 +13,7 @@
         <el-menu-item index="/bid"><el-icon><TrendCharts /></el-icon>竞价大厅</el-menu-item>
         <el-menu-item index="/config"><el-icon><Setting /></el-icon>系统参数</el-menu-item>
         <el-menu-item index="/ai-models"><el-icon><Cpu /></el-icon>AI 模型</el-menu-item>
+        <el-menu-item index="/recommend-monitor"><el-icon><DataAnalysis /></el-icon>推荐监控</el-menu-item>
       </el-menu>
     </el-aside>
     <el-container>
@@ -36,6 +37,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
+import { Odometer, Shop, User, Van, List, Money, ChatDotRound, TrendCharts, Setting, Cpu, DataAnalysis, ArrowDown } from '@element-plus/icons-vue';
 import { useRouter } from 'vue-router';
 import { hasValidSession, clearAuth } from '@waimai/shared';
 

@@ -63,6 +63,11 @@ public class AiClient {
         return exchange(HttpMethod.GET, "/ai/admin/models/status", null);
     }
 
+    /** 推荐系统整体运行指标 */
+    public AiResp recommendStats() {
+        return exchange(HttpMethod.GET, "/ai/behavior/stats", null);
+    }
+
     /** 管理端改过配置后通知 AI 服务清缓存与失败冷却，让改动立即生效 */
     public AiResp reloadModels() {
         return exchange(HttpMethod.POST, "/ai/admin/models/reload", Map.of());

@@ -253,32 +253,28 @@ public class ScheduleJobs {
         }
     }
 
-    /* ---------- 超时未支付订单兜底取消（每分钟） ---------- */
+    /* ---------- 库存 Redis/DB 对账（每5分钟） ---------- */
 
     /**
-     * MQ 正常时由 {@link com.waimai.mq.OrderTimeoutListener} 消费延迟消息取消订单；
-     * RabbitMQ 不可用（或消息丢失）时，这个任务就是最后防线：每分钟扫一遍
-     * 「状态仍是待支付、且下单已超过 {@link RabbitMQConfig#ORDER_PAY_TIMEOUT_MINUTES} 分钟」的订单。
-     * 取消逻辑复用 OrderService#cancelOnTimeout（本身对状态做了幂等判断，重复触发无副作用）。
+     * 检测 Redis 库存与 DB 库存的差异，差异超过阈值时以 DB 为准修复 Redis。
+     * 用于兜底 Redis 重启、缓存穿透等导致的不一致。
      */
-    @Scheduled(cron = "0 * * * * ?")
-    public void cancelTimeoutOrders() {
-        LocalDateTime deadline = LocalDateTime.now().minusMinutes(RabbitMQConfig.ORDER_PAY_TIMEOUT_MINUTES);
-        List<Orders> list = ordersMapper.selectList(new QueryWrapper<Orders>()
-                .eq("status", "PENDING_PAYMENT")
-                .lt("created_at", deadline));
-        if (list.isEmpty()) {
-            return;
-        }
-        int done = 0;
-        for (Orders order : list) {
-            try {
-                orderService.cancelOnTimeout(order.getId());
-                done++;
-            } catch (Exception e) {
-                log.warn("[job] 兜底取消订单 {} 失败：{}", order.getId(), e.getMessage());
+    @Scheduled(cron = "0 */5 * * * ?")
+    public void reconcileStock() {
+        List<Dish> dishes = dishMapper.selectList(new QueryWrapper<Dish>().eq("status", 1));
+        int fixed = 0;
+        for (Dish d : dishes) {
+            String key = "dish:stock:" + d.getId();
+            String val = redis.opsForValue().get(key);
+            if (val == null) continue; // 未缓存的不处理（按需加载）
+            int redisStock = Integer.parseInt(val);
+            int dbStock = d.getStock() == null ? 0 : d.getStock();
+            if (Math.abs(redisStock - dbStock) > 10) {
+                // 差异超过10，以DB为准修复Redis
+                redis.opsForValue().set(key, String.valueOf(dbStock));
+                fixed++;
             }
         }
-        log.info("[job] timeout orders cancelled, scanned={}, cancelled={}", list.size(), done);
+        if (fixed > 0) log.warn("[job] stock reconcile fixed={}", fixed);
     }
 }

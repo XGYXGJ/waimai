@@ -174,33 +174,52 @@ public class AiService {
     /* ---------- 每日推荐（含理由回填） ---------- */
 
     public Map<String, Object> dailyRecommend(Long userId, Double lng, Double lat) {
-        // 缓存
-        String cacheKey = "ai:daily:" + userId + ":" + LocalDate.now();
-        String cached = redis.opsForValue().get(cacheKey);
-        if (cached != null) {
-            try {
-                return new com.fasterxml.jackson.databind.ObjectMapper().readValue(cached, Map.class);
-            } catch (Exception ignore) { }
+        // 缓存（非登录用户不缓存，确保无状态）
+        String cacheKey = userId != null
+                ? "ai:daily:" + userId + ":" + LocalDate.now() + ":" + timeSlot()
+                : null;
+        if (cacheKey != null) {
+            String cached = redis.opsForValue().get(cacheKey);
+            if (cached != null) {
+                try {
+                    return new com.fasterxml.jackson.databind.ObjectMapper().readValue(cached, Map.class);
+                } catch (Exception ignore) { }
+            }
         }
 
         List<Map<String, Object>> candidates = recommendService.dailyRecommend(userId, lng, lat);
 
-        // 组装 AI 请求
+        // 组装 AI 请求（带用户画像）
         List<Map<String, Object>> aiCandidates = new ArrayList<>();
         for (Map<String, Object> c : candidates) {
             Map<String, Object> ac = new HashMap<>();
-            ac.put("dishId", c.get("dishId"));
-            ac.put("dishName", c.get("dishName"));
+            ac.put("dishId",       c.get("dishId"));
+            ac.put("dishName",     c.get("dishName"));
             ac.put("merchantName", c.get("merchantName"));
-            ac.put("price", c.get("price"));
-            ac.put("score", c.get("score"));
-            ac.put("source", c.get("source"));
+            ac.put("price",        c.get("price"));
+            ac.put("score",        c.get("score"));
+            ac.put("source",       c.get("source"));   // HOT/ITEMCF/USERCF/TAG/GEO
+            ac.put("ctr",          c.get("ctr"));
             aiCandidates.add(ac);
         }
+
+        // 读用户画像（Top 10 偏好标签）
+        Map<Object, Object> rawProfile = userId != null
+                ? redis.opsForHash().entries("user:profile:" + userId)
+                : java.util.Collections.emptyMap();
+        Map<String, Double> userProfile = new HashMap<>();
+        if (rawProfile != null) {
+            rawProfile.forEach((k, v) -> {
+                try { userProfile.put(String.valueOf(k), Double.parseDouble(String.valueOf(v))); }
+                catch (NumberFormatException ignore) { }
+            });
+        }
+
         Map<String, Object> payload = new HashMap<>();
-        payload.put("userId", userId);
-        payload.put("candidates", aiCandidates);
-        payload.put("context", Map.of("weekday", weekday(), "timeSlot", timeSlot()));
+        payload.put("userId",      userId);
+        payload.put("candidates",  aiCandidates);
+        payload.put("userProfile", userProfile);
+        payload.put("context",     Map.of("weekday", weekday(), "timeSlot", timeSlot()));
 
         AiClient.AiResp resp = aiClient.recommend(payload);
         Map<Long, String> reasons = new HashMap<>();
@@ -213,17 +232,57 @@ public class AiService {
         }
         for (Map<String, Object> c : candidates) {
             String reason = reasons.get(((Number) c.get("dishId")).longValue());
-            if (reason != null) c.put("reason", reason);
+            if (reason != null && !reason.isBlank()) c.put("reason", reason);
         }
 
         Map<String, Object> result = new HashMap<>();
-        result.put("items", candidates);
+        result.put("items",    candidates);
         result.put("degraded", resp.degraded);
-        try {
-            redis.opsForValue().set(cacheKey, new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(result),
-                    java.time.Duration.ofHours(24));
-        } catch (Exception ignore) { }
+        if (cacheKey != null) {
+            try {
+                redis.opsForValue().set(cacheKey,
+                        new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(result),
+                        java.time.Duration.ofHours(2));   // 2h，与 timeSlot 对齐
+            } catch (Exception ignore) { }
+        }
         return result;
+    }
+
+    /**
+     * 冷启动画像初始化：新用户注册后调用，根据口味偏好写入 user:profile:{userId}。
+     * tags 由前端口味问卷传入（如 ["辣", "川菜", "快餐"]）。
+     */
+    public void initUserProfile(Long userId, List<String> tags) {
+        if (userId == null || tags == null || tags.isEmpty()) return;
+        Map<String, String> profile = new HashMap<>();
+        double baseScore = 1.0;
+        for (String tag : tags) {
+            if (tag != null && !tag.isBlank()) {
+                profile.put(tag.trim(), String.valueOf(baseScore));
+            }
+        }
+        if (profile.isEmpty()) return;
+        String key = "user:profile:" + userId;
+        redis.opsForHash().putAll(key, profile);
+        redis.expire(key, java.time.Duration.ofDays(7));   // 新用户画像，冷启动权重保留7天
+        log.info("冷启动画像初始化 userId={} tags={}", userId, tags);
+    }
+
+    /**
+     * 推荐系统整体运行指标（转发 Python 侧 behavior/stats）。
+     * 管理端监控仪表板使用。
+     */
+    public Map<String, Object> recommendStats() {
+        AiClient.AiResp resp = aiClient.recommendStats();
+        if (resp.degraded || resp.data == null) {
+            return Map.of("error", "AI 服务不可达", "degraded", true);
+        }
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper()
+                    .convertValue(resp.data, Map.class);
+        } catch (Exception e) {
+            return Map.of("error", e.getMessage(), "degraded", true);
+        }
     }
 
     private String weekday() {
