@@ -245,10 +245,6 @@ function sourceLabel(source: string): string {
   return map[source] || 'AI 推荐';
 }
 
-/** 购物车件数：首页悬浮入口的角标 */
-const cartCount = ref(0);
-const cartBadge = computed(() => (cartCount.value > 99 ? '99+' : String(cartCount.value)));
-
 async function loadCartCount() {
   try {
     const data: any = await apiCartList();

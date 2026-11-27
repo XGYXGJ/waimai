@@ -145,28 +145,47 @@ onMounted(load);
 </script>
 
 <style scoped>
-/* tabbar 是 fixed 的：页面必须留出它的高度 + 安全区，否则最后一张卡片会压在 tabbar 上 */
 .delivering {
   min-height: 100vh;
   padding-bottom: calc(60px + env(safe-area-inset-bottom));
-  background: #f5f5f5;
+  background: #f0f4f0;
 }
+
+:deep(.van-nav-bar) {
+  background: #07c160;
+}
+:deep(.van-nav-bar .van-nav-bar__title) {
+  color: #fff;
+  font-weight: 600;
+}
+:deep(.van-nav-bar .van-icon) {
+  color: #fff;
+}
+
 .order-card {
   background: #fff;
   margin: 10px 12px;
-  border-radius: 10px;
-  padding: 14px;
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: 0 4px 16px rgba(7, 193, 96, 0.12), 0 2px 6px rgba(0, 0, 0, 0.06);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
+.order-card:active {
+  transform: scale(0.99);
+}
+
 .card-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #eef4ee;
 }
 .shop-name {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
-  color: #222;
+  color: #1a1a1a;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -178,11 +197,11 @@ onMounted(load);
 }
 
 .card-addr {
-  margin: 10px 0;
+  margin: 12px 0;
 }
 .addr-line {
   display: flex;
-  gap: 4px;
+  gap: 6px;
   color: #333;
   font-size: 13px;
   line-height: 1.5;
@@ -192,8 +211,9 @@ onMounted(load);
 }
 .ico {
   flex-shrink: 0;
-  margin-top: 2px;
-  color: #999;
+  margin-top: 1px;
+  color: #07c160;
+  font-size: 15px;
 }
 .addr-text {
   word-break: break-all;
@@ -201,20 +221,24 @@ onMounted(load);
 
 .fee-row {
   display: flex;
-  background: #f7f8fa;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: #f7faf7;
   border-radius: 8px;
-  padding: 8px 10px;
 }
+
 .fee {
   flex: 1;
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 2px;
 }
 .fee + .fee {
-  border-left: 1px solid #ebedf0;
-  padding-left: 10px;
+  border-left: 1px solid #e2ece4;
 }
+
 .fee-label {
   font-size: 11px;
   color: #999;
@@ -226,6 +250,8 @@ onMounted(load);
 }
 .fee.income .fee-value {
   color: #07c160;
+  font-size: 16px;
+  font-weight: 700;
 }
 
 .card-foot {
@@ -233,16 +259,31 @@ onMounted(load);
   justify-content: space-between;
   align-items: center;
   margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #eef4ee;
 }
 .ops {
   display: flex;
-  flex-wrap: wrap;          /* 三个按钮在窄屏换行，不被挤扁难点 */
+  flex-wrap: wrap;
   gap: 6px;
   justify-content: flex-end;
 }
-/* 触控下限 44px：手机上手指命中的目标不能太小 */
 .ops :deep(.van-button) {
   min-height: 36px;
+}
+.ops :deep(.van-button--success),
+.ops :deep(.van-button--primary) {
+  font-weight: 600;
+}
+
+:deep(.van-tag--warning) {
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 12px;
+  line-height: 18px;
+  background: #fff7e6;
+  color: #ff8f1f;
+  border: none;
 }
 
 .load-failed {

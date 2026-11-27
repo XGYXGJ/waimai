@@ -130,3 +130,61 @@ body {
   font-size: 0.72em;
   margin-right: 1px;
 }
+
+/* ========== 响应式桌面布局（>= 768px） ========== */
+@media (min-width: 768px) {
+  #app,
+  .home {
+    max-width: 1200px;
+    margin-left: auto;
+    margin-right: auto;
+    width: 100%;
+  }
+
+  .m-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .rec-scroll {
+    display: flex;
+    flex-wrap: wrap;
+    overflow-x: visible;
+    gap: 12px;
+  }
+
+  .rec-scroll > * {
+    width: calc(33.33% - 8px);
+    flex: 0 0 calc(33.33% - 8px);
+  }
+
+  .hero {
+    padding: 32px 24px 24px;
+  }
+
+  .hero-search :deep(.van-search),
+  .hero-search :deep(.van-search__content) {
+    max-width: 600px;
+    margin: 0 auto;
+  }
+
+  .cats {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    gap: 12px;
+  }
+
+  .m-card {
+    cursor: pointer;
+    transition: box-shadow 0.2s ease;
+  }
+
+  .m-card:hover {
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+  }
+
+  .section {
+    margin: 16px 24px 0;
+  }
+}

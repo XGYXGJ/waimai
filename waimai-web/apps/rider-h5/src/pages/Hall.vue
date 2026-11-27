@@ -77,7 +77,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast } from 'vant';
-import { apiHall, apiGrab } from '@/api';
+import { apiHall, apiGrab, apiReportLocation } from '@/api';
 import { formatDistance, formatDateTime, formatMoney } from '@waimai/shared';
 
 const router = useRouter();
@@ -106,10 +106,27 @@ async function grab(id: number) {
 }
 
 /**
- * 大厅里不给「沟通」入口。
- * 未接单时骑手还不是本单的配送人，服务端 checkOwner 会以「该订单还没有骑手接单」
- * 直接拒掉；等抢单成功后到「进行中」里再沟通，语义才对。
+ * 进入大厅时自动请求地理位置并上报，从而触发服务端按距离排序。
+ * 失败时静默降级（不阻断页面加载）。
  */
+function requestAndReportLocation() {
+  if (!navigator.geolocation) return;
+  navigator.geolocation.getCurrentPosition(
+    async (pos) => {
+      try {
+        await apiReportLocation(pos.coords.longitude, pos.coords.latitude);
+        // 上报成功后重新拉取订单（此时服务端会按距离排序）
+        await load();
+      } catch {
+        // 上报失败不影响使用
+      }
+    },
+    () => {
+      // 用户拒绝或定位失败，静默降级，提示保持"按下单时间排序"
+    },
+    { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
+  );
+}
 
 async function load() {
   loadFailed.value = false;
@@ -122,65 +139,104 @@ async function load() {
   refreshing.value = false;
 }
 
-onMounted(load);
+onMounted(async () => {
+  await load();
+  // 加载完后异步请求定位（不阻塞首屏）
+  requestAndReportLocation();
+});
 </script>
 
 <style scoped>
-/* tabbar 是 fixed 的：页面必须留出它的高度 + 安全区 */
 .hall {
   min-height: 100vh;
-  padding-bottom: calc(60px + env(safe-area-inset-bottom));
-  background: #f5f5f5;
+  background: #f0f4f0;
+  padding-bottom: 80px;
+  box-sizing: border-box;
 }
+
+:deep(.van-nav-bar) {
+  background: #07c160;
+}
+
+:deep(.van-nav-bar .van-nav-bar__title) {
+  color: #ffffff;
+  font-weight: 600;
+}
+
+:deep(.van-nav-bar .van-icon) {
+  color: #ffffff;
+}
+
+:deep(.van-nav-bar__text) {
+  color: #ffffff;
+}
+
 .loc-bar {
+  height: 6px;
+  background: #07c160;
+}
+
+.loc-bar.warn {
+  height: 36px;
+  background: #fff7e6;
+  color: #fa8c16;
+  font-size: 13px;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 8px 14px;
-  font-size: 12px;
-  color: #1989fa;
-  background: #ecf9ff;
-}
-.loc-bar.warn {
-  color: #ee0a24;
-  background: #ffeced;
+  padding: 0 12px;
 }
 
 .order-card {
-  background: #fff;
+  background: #ffffff;
   margin: 10px 12px;
-  border-radius: 10px;
-  padding: 14px;
+  padding: 16px;
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(7, 193, 96, 0.12), 0 2px 6px rgba(0, 0, 0, 0.06);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
+
+.order-card:active {
+  transform: scale(0.99);
+  box-shadow: 0 8px 24px rgba(7, 193, 96, 0.22), 0 4px 10px rgba(0, 0, 0, 0.1);
+}
+
 .card-head {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  margin-bottom: 12px;
 }
+
 .shop {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex: 1;
   min-width: 0;
 }
+
 .shop-name {
   font-size: 15px;
-  font-weight: 600;
-  color: #222;
+  font-weight: bold;
+  color: #1a1a1a;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .order-no {
-  color: #999;
   font-size: 12px;
+  color: #999999;
   flex-shrink: 0;
+  margin-left: 8px;
 }
 
 .card-addr {
   margin: 10px 0;
 }
+
 .addr-line {
   display: flex;
   gap: 4px;
@@ -188,56 +244,75 @@ onMounted(load);
   font-size: 13px;
   line-height: 1.5;
 }
+
 .addr-line + .addr-line {
   margin-top: 2px;
 }
+
 .ico {
   flex-shrink: 0;
   margin-top: 2px;
-  color: #999;
+  color: #07c160;
 }
+
 .addr-text {
   word-break: break-all;
 }
 
 .fee-row {
   display: flex;
-  background: #f7f8fa;
-  border-radius: 8px;
-  padding: 8px 10px;
+  align-items: center;
+  margin: 12px 0;
+  padding: 10px 0;
+  border-top: 1px solid #eef4ee;
+  border-bottom: 1px solid #eef4ee;
 }
+
 .fee {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 4px;
 }
+
 .fee + .fee {
-  border-left: 1px solid #ebedf0;
-  padding-left: 10px;
+  border-left: 1px solid #eef4ee;
 }
+
 .fee-label {
   font-size: 11px;
-  color: #999;
+  color: #999999;
 }
+
 .fee-value {
   font-size: 14px;
-  font-weight: 600;
-  color: #222;
+  font-weight: bold;
+  color: #333333;
 }
-.fee.income .fee-value {
+
+.income .fee-value {
   color: #07c160;
+  font-size: 16px;
 }
 
 .card-foot {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  justify-content: space-between;
   margin-top: 12px;
 }
+
 .time {
-  color: #999;
   font-size: 12px;
+  color: #999999;
+}
+
+:deep(.card-foot .van-button--primary) {
+  min-width: 72px;
+  height: 36px;
+  font-size: 14px;
+  font-weight: bold;
 }
 
 .load-failed {
