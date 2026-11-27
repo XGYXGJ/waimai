@@ -79,7 +79,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { api } from '../api/index'
+import { get } from '@waimai/shared'
 
 const loading = ref(false)
 const stats = ref<any>({})
@@ -146,17 +146,14 @@ function fmtNum(v: any) {
 async function load() {
   loading.value = true
   try {
-    // 推荐系统整体 CTR 统计
-    const s: any = await api.get('/api/recommend/stats')
-    stats.value = s.data || s
+    const s: any = await get('/recommend/stats')
+    stats.value = s || {}
 
-    // 推荐日志来源分布（近7天）
-    const src: any = await api.get('/api/admin/recommend/source-stats')
-    sourceData.value = src.data || src || []
+    const src: any = await get('/admin/recommend/source-stats')
+    sourceData.value = Array.isArray(src) ? src : (src?.data || [])
 
-    // 推荐漏斗数据（近7天）
-    const fn: any = await api.get('/api/admin/recommend/funnel')
-    funnelData.value = fn.data || fn || {}
+    const fn: any = await get('/admin/recommend/funnel')
+    funnelData.value = fn || {}
 
     refreshedAt.value = new Date().toLocaleTimeString('zh-CN')
   } catch (e) {
