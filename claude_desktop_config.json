@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "deepseek-mcp": {
+      "command": "python",
+      "args": ["C:\\Users\\DOGorGOD\\waimai\\mcp_server.py"]
+    }
+  }
+}

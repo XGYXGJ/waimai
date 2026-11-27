@@ -72,24 +72,38 @@
     </section>
 
     <!-- AI 每日推荐 -->
-    <section class="section" v-if="recommends.length">
+    <section class="section" v-if="recommends.length || recLoading">
       <div class="section-head">
-        <h2 class="section-title">AI 每日推荐</h2>
-        <span class="section-sub">为你精选</span>
+        <h2 class="section-title">
+          <span class="ai-dot"></span>AI 每日推荐
+        </h2>
+        <span class="section-sub">{{ recDegraded ? '热门推荐' : '为你精选' }}</span>
       </div>
-      <div class="rec-scroll">
+      <!-- 骨架屏 -->
+      <div class="rec-scroll" v-if="recLoading">
+        <div class="rec-card rec-skeleton" v-for="i in 4" :key="i">
+          <van-skeleton :row="3" :row-width="['60%','100%','80%']" />
+        </div>
+      </div>
+      <div class="rec-scroll" v-else>
         <article
           class="rec-card"
           v-for="r in recommends"
           :key="r.dishId"
-          @click="goMerchant(r.merchantId)"
+          @click="clickRecommend(r)"
         >
-          <span class="rec-badge">AI 推荐</span>
-          <h3 class="rec-name">{{ r.dishName }}</h3>
-          <p class="rec-reason">{{ r.reason }}</p>
-          <div class="rec-foot">
-            <span class="price">{{ r.price }}</span>
-            <van-icon name="arrow" size="12" class="rec-go" />
+          <div class="rec-img" :style="r.image ? `background-image:url(${r.image})` : ''">
+            <span class="rec-source-badge" :class="`rec-source--${r.source?.toLowerCase()}`">
+              {{ sourceLabel(r.source) }}
+            </span>
+          </div>
+          <div class="rec-info">
+            <h3 class="rec-name">{{ r.dishName }}</h3>
+            <p class="rec-reason">{{ r.reason }}</p>
+            <div class="rec-foot">
+              <span class="price">¥{{ r.price }}</span>
+              <span class="rec-merchant">{{ r.merchantName }}</span>
+            </div>
           </div>
         </article>
       </div>
@@ -145,6 +159,32 @@
       </van-badge>
       <span class="fab-text">购物车</span>
     </button>
+
+    <!-- 口味偏好问卷（冷启动：新用户首次使用时弹出） -->
+    <van-popup v-model:show="showPreference" position="bottom" round :style="{ maxHeight: '70vh' }">
+      <div class="pref-panel">
+        <h3 class="pref-title">告诉我你的口味偏好 🍜</h3>
+        <p class="pref-sub">选好之后，AI 会为你推荐更匹配的菜品</p>
+        <div class="pref-tags">
+          <button
+            v-for="tag in prefOptions"
+            :key="tag"
+            class="pref-tag"
+            :class="{ 'pref-tag--on': selectedPref.has(tag) }"
+            type="button"
+            @click="togglePref(tag)"
+          >{{ tag }}</button>
+        </div>
+        <van-button
+          block type="primary" round class="pref-confirm"
+          :disabled="selectedPref.size === 0"
+          @click="submitPreference"
+        >确认，开始推荐</van-button>
+        <van-button block plain round class="pref-skip" @click="showPreference = false">
+          跳过
+        </van-button>
+      </div>
+    </van-popup>
   </div>
 </template>
 
@@ -158,6 +198,52 @@ import type { Merchant, RecommendItem } from '@waimai/shared';
 
 const router = useRouter();
 const keyword = ref('');
+
+/** 购物车件数：首页悬浮入口的角标 */
+const cartCount = ref(0);
+const cartBadge = computed(() => (cartCount.value > 99 ? '99+' : String(cartCount.value)));
+
+// 推荐状态
+const recLoading = ref(true);
+const recDegraded = ref(false);
+
+// 冷启动口味问卷
+const showPreference = ref(false);
+const selectedPref = ref(new Set<string>());
+const prefOptions = ['辣', '不辣', '川菜', '粤菜', '快餐', '甜品', '烧烤', '火锅', '面食', '日料', '健康轻食', '夜宵'];
+
+function togglePref(tag: string) {
+  if (selectedPref.value.has(tag)) selectedPref.value.delete(tag);
+  else selectedPref.value.add(tag);
+  // 触发响应式更新
+  selectedPref.value = new Set(selectedPref.value);
+}
+
+async function submitPreference() {
+  try {
+    const tags = [...selectedPref.value];
+    await (await import('@/api')).default?.initPreference?.(tags) ?? fetch('/api/recommend/preference', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
+      body: JSON.stringify({ tags }),
+    });
+    localStorage.setItem('wm_pref_done', '1');
+    showPreference.value = false;
+    // 重新拉推荐（画像已初始化）
+    await loadRecommend();
+  } catch {
+    showPreference.value = false;
+  }
+}
+
+/** 推荐来源标签文案 */
+function sourceLabel(source: string): string {
+  const map: Record<string, string> = {
+    USERCF: '猜你喜欢', ITEMCF: '常一起点', TAG: '口味匹配',
+    HOT: '近期热门', GEO: '附近热销',
+  };
+  return map[source] || 'AI 推荐';
+}
 
 /** 购物车件数：首页悬浮入口的角标 */
 const cartCount = ref(0);
@@ -258,10 +344,29 @@ async function loadMerchants() {
 }
 
 async function loadRecommend() {
+  recLoading.value = true;
   try {
     const data: any = await apiDailyRecommend(lng.value, lat.value);
     recommends.value = data.items || [];
-  } catch {}
+    recDegraded.value = !!data.degraded;
+  } catch {
+    recommends.value = [];
+  } finally {
+    recLoading.value = false;
+  }
+}
+
+/** 点击推荐菜品：埋点上报后跳转商家页 */
+function clickRecommend(r: any) {
+  // 异步上报，不阻塞跳转
+  if (r.logId) {
+    fetch('/api/recommend/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
+      body: JSON.stringify({ logId: r.logId, action: 'click' }),
+    }).catch(() => {});
+  }
+  goMerchant(r.merchantId);
 }
 
 /** 本周星选：竞价大厅 Top3，失败/为空时整块隐藏 */
@@ -313,13 +418,18 @@ onMounted(() => {
   // 购物车角标每次进首页都重新拉一次（从商家页/购物车返回时会重新挂载）
   loadCartCount();
   if (cachedLocation) {
-    // 有缓存：直接用上次刷新的位置，不再自动定位（直到用户手动点击刷新）
     loadHome();
     loadRecommend();
     loadWinners();
   } else {
-    // 无缓存：首次进入自动定位一次
     locate();
+  }
+  // 新用户首次进入：检查是否需要展示口味问卷
+  const isLoggedIn = !!localStorage.getItem('token');
+  const prefDone = localStorage.getItem('wm_pref_done');
+  if (isLoggedIn && !prefDone) {
+    // 延迟 1.5s 弹出，不打断首屏加载体验
+    setTimeout(() => { showPreference.value = true; }, 1500);
   }
 });
 </script>
@@ -785,5 +895,170 @@ onMounted(() => {
 .fab-text {
   font-size: var(--wm-font-xs);
   line-height: 1;
+}
+
+/* ---------------- AI 推荐卡片（新版） ---------------- */
+.ai-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--wm-primary);
+  margin-right: 6px;
+  animation: pulse 2s infinite;
+  vertical-align: middle;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.5; transform: scale(0.85); }
+}
+
+.rec-card {
+  flex: 0 0 148px;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--wm-radius-md);
+  background: var(--wm-bg-card);
+  overflow: hidden;
+  border: 1px solid var(--wm-border);
+  box-shadow: var(--wm-shadow-1);
+  cursor: pointer;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.rec-card:active {
+  transform: scale(0.97);
+  box-shadow: var(--wm-shadow-2);
+}
+
+.rec-skeleton {
+  padding: var(--wm-space-3);
+  min-height: 160px;
+}
+
+.rec-img {
+  position: relative;
+  height: 90px;
+  background: linear-gradient(135deg, var(--wm-primary-50), var(--wm-primary-light));
+  background-size: cover;
+  background-position: center;
+  flex-shrink: 0;
+}
+
+.rec-source-badge {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  padding: 2px 7px;
+  border-radius: var(--wm-radius-full);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  background: rgba(0,0,0,0.5);
+  color: #fff;
+  backdrop-filter: blur(4px);
+}
+
+.rec-source--usercf { background: rgba(var(--wm-primary-rgb, 255,90,0), 0.75); }
+.rec-source--itemcf { background: rgba(60,120,255,0.75); }
+.rec-source--hot    { background: rgba(230,80,30,0.75); }
+.rec-source--geo    { background: rgba(16,185,129,0.75); }
+.rec-source--tag    { background: rgba(139,92,246,0.75); }
+
+.rec-info {
+  padding: var(--wm-space-2) var(--wm-space-3) var(--wm-space-3);
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.rec-name {
+  font-size: var(--wm-font-md);
+  font-weight: 600;
+  color: var(--wm-text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rec-reason {
+  flex: 1;
+  margin-top: 4px;
+  font-size: var(--wm-font-xs);
+  line-height: 1.4;
+  color: var(--wm-text-3);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.rec-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: var(--wm-space-2);
+  gap: 4px;
+}
+
+.rec-merchant {
+  font-size: 10px;
+  color: var(--wm-text-4);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 68px;
+}
+
+/* ---------------- 口味偏好问卷 ---------------- */
+.pref-panel {
+  padding: var(--wm-space-5) var(--wm-space-4) calc(var(--wm-space-5) + env(safe-area-inset-bottom));
+}
+
+.pref-title {
+  font-size: var(--wm-font-xl);
+  font-weight: 700;
+  color: var(--wm-text-1);
+}
+
+.pref-sub {
+  margin-top: var(--wm-space-2);
+  font-size: var(--wm-font-sm);
+  color: var(--wm-text-3);
+}
+
+.pref-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--wm-space-2);
+  margin: var(--wm-space-4) 0;
+}
+
+.pref-tag {
+  padding: var(--wm-space-2) var(--wm-space-4);
+  border: 1.5px solid var(--wm-border);
+  border-radius: var(--wm-radius-full);
+  background: var(--wm-bg-page);
+  color: var(--wm-text-2);
+  font-size: var(--wm-font-sm);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.pref-tag--on {
+  border-color: var(--wm-primary);
+  background: var(--wm-primary-50);
+  color: var(--wm-primary);
+  font-weight: 600;
+}
+
+.pref-confirm {
+  margin-bottom: var(--wm-space-2);
+}
+
+.pref-skip {
+  color: var(--wm-text-4);
+  border-color: var(--wm-border);
 }
 </style>

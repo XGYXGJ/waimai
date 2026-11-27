@@ -29,6 +29,7 @@ public class AdminService {
     private final BidCampaignMapper bidCampaignMapper;
     private final OrderService orderService;
     private final PricingService pricingService;
+    private final RecommendLogMapper recommendLogMapper;
     /** 管理端关键操作留痕（审核/退款/封禁/删评/竞价审核） */
     private final OperationLogService operationLogService;
 
@@ -372,5 +373,39 @@ public class AdminService {
         return list.stream().map(Orders::getPayAmount)
                 .filter(Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    /* ---------- 推荐系统监控 ---------- */
+
+    public List<Map<String, Object>> recommendSourceStats() {
+        LocalDateTime since = LocalDateTime.now().minusDays(7);
+        // 从 recommend_log 按来源分组统计曝光数
+        List<RecommendLog> logs = recommendLogMapper.selectList(
+                new QueryWrapper<RecommendLog>()
+                        .ge("created_at", since).eq("is_exposed", 1));
+        Map<String, Long> countBySource = new LinkedHashMap<>();
+        for (RecommendLog log : logs) {
+            String src = log.getSource() == null ? "UNKNOWN" : log.getSource();
+            countBySource.merge(src, 1L, Long::sum);
+        }
+        List<Map<String, Object>> result = new ArrayList<>();
+        countBySource.forEach((source, count) -> {
+            Map<String, Object> row = new HashMap<>();
+            row.put("source", source);
+            row.put("count", count);
+            result.add(row);
+        });
+        result.sort((a, b) -> Long.compare((Long) b.get("count"), (Long) a.get("count")));
+        return result;
+    }
+
+    public Map<String, Object> recommendFunnel() {
+        LocalDateTime since = LocalDateTime.now().minusDays(7);
+        List<RecommendLog> logs = recommendLogMapper.selectList(
+                new QueryWrapper<RecommendLog>().ge("created_at", since));
+        long expose = logs.stream().filter(l -> Integer.valueOf(1).equals(l.getIsExposed())).count();
+        long click  = logs.stream().filter(l -> Integer.valueOf(1).equals(l.getIsClicked())).count();
+        long order  = logs.stream().filter(l -> Integer.valueOf(1).equals(l.getIsOrdered())).count();
+        return Map.of("expose", expose, "click", click, "order", order);
     }
 }

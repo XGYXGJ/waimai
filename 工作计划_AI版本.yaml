@@ -1,0 +1,969 @@
+# 外卖系统后续工作计划 - AI 执行版本
+# 生成日期：2026-11-27
+# 目标：为后续开发提供结构化、可追踪的任务清单
+
+project: 多端智能外卖点餐平台
+status: 进行中
+completion: 80%
+timeline: 剩余 2.5 个月（至 2027-06-30）
+
+---
+
+# 第一阶段：稳定性加固（第 8-9 周，2026-11-27 ~ 2026-12-10）
+# 优先级：P0（阻塞）
+# 目标：解决核心业务稳定性问题，通过可行性分析评审
+
+phase_1:
+  name: "稳定性加固"
+  duration: "2 周"
+  start_date: "2026-11-27"
+  end_date: "2026-12-10"
+  priority: "P0"
+
+  tasks:
+
+    1_1_inventory_consistency:
+      title: "库存一致性保证"
+      description: "解决 Redis 库存与数据库库存不同步问题，防止超卖"
+      status: "待开始"
+      effort: "3-5 天"
+      owner: null  # 待分配
+
+      problem_analysis: |
+        - 现象：用户浏览商品显示库存充足，下单时显示库存不足
+        - 根因：Redis 更新与 DB 更新时序不确定，导致不一致
+        - 影响：超卖率 ~1%，用户投诉
+
+      technical_design: |
+        1. 添加库存版本号字段（version），Optimistic Lock
+        2. 下单时同时更新 Redis 和 DB（先 DB 后 Redis，DB 失败时 Redis 回滚）
+        3. 实现库存定时对账任务：
+           - 每 5 分钟扫描一次所有菜品库存
+           - 对比 Redis 和 DB，发现不一致则以 DB 为准重建 Redis
+        4. 完善库存恢复逻辑：
+           - 订单取消时立即恢复库存
+           - 订单退货时审核后恢复
+
+      key_files:
+        - waimai-server/src/main/java/com/waimai/service/InventoryService.java
+        - waimai-server/src/main/java/com/waimai/entity/Inventory.java
+        - waimai-server/src/main/java/com/waimai/mapper/InventoryMapper.java
+        - waimai-server/src/main/java/com/waimai/job/InventoryReconciliationJob.java
+
+      acceptance_criteria:
+        - 库存查询一致性达到 100%（Redis 与 DB 完全同步）
+        - 下单成功率 >99.9%
+        - 超卖率 0%
+        - 库存恢复延迟 <30 秒
+
+      dependencies: []
+
+      sub_tasks:
+        - name: "添加库存版本号和对账机制"
+          effort: "1 天"
+        - name: "实现库存同步逻辑"
+          effort: "1.5 天"
+        - name: "实现对账任务"
+          effort: "1 天"
+        - name: "压力测试与优化"
+          effort: "0.5-1 天"
+
+
+    1_2_order_consistency:
+      title: "订单状态一致性保证"
+      description: "添加订单版本号、完善幂等性、防止状态错乱"
+      status: "待开始"
+      effort: "3-5 天"
+      owner: null
+
+      problem_analysis: |
+        - 现象：订单状态显示错乱（已完成但又显示待确认）
+        - 根因：订单状态更新缺少版本控制，并发更新冲突
+        - 影响：用户投诉，订单数据不可信
+
+      technical_design: |
+        1. Orders 表添加 version 字段（Optimistic Lock）
+        2. 订单状态每次更新时校验版本号：
+           - UPDATE orders SET status=?, version=version+1 WHERE id=? AND version=?
+           - 若更新影响行数为 0，则重试或失败
+        3. 添加订单操作审计表（OrderOperationLog）：
+           - 记录：操作人、操作时间、操作类型、前后状态
+        4. 完善订单状态机幂等性：
+           - 下单：已存在则返回现有订单
+           - 支付：已支付则返回成功（不重复扣费）
+           - 取消：已取消则返回成功
+
+      key_files:
+        - waimai-server/src/main/java/com/waimai/entity/Orders.java
+        - waimai-server/src/main/java/com/waimai/entity/OrderOperationLog.java
+        - waimai-server/src/main/java/com/waimai/service/OrderService.java
+        - waimai-server/src/main/java/com/waimai/mapper/OrderMapper.java
+
+      acceptance_criteria:
+        - 订单并发更新无冲突（压测 1000 并发）
+        - 订单状态流转幂等性通过压测
+        - 订单操作审计 100% 覆盖
+
+      dependencies: []
+
+
+    1_3_payment_refund:
+      title: "支付退款集成"
+      description: "实现真实支付宝/微信退款、完善支付流程"
+      status: "待开始"
+      effort: "5-7 天"
+      owner: null
+
+      problem_analysis: |
+        - 现象：当前仅支持模拟支付，未实现真实退款
+        - 根因：缺少支付宝/微信 SDK 集成
+        - 影响：用户无法退款，无法上线
+
+      technical_design: |
+        1. 集成支付宝 SDK：
+           - 注册支付宝开放平台应用
+           - 实现下单支付、支付查询、退款接口
+        2. 集成微信支付 SDK（可选）：
+           - 类似支付宝流程
+        3. 实现退款流程：
+           - 用户申请退款 → 商户确认 → 调用支付宝/微信 API → 退款成功
+        4. 实现支付对账：
+           - 定时拉取支付宝/微信账单
+           - 对比本地订单数据，发现异常则告警
+
+      key_files:
+        - waimai-server/src/main/java/com/waimai/service/OrderService.java
+        - waimai-server/src/main/java/com/waimai/client/PaymentClient.java
+        - waimai-server/src/main/java/com/waimai/controller/PaymentController.java
+        - waimai-server/src/main/java/com/waimai/entity/Payment.java
+
+      acceptance_criteria:
+        - 支付成功率 >99%
+        - 退款成功率 >95%
+        - 支付对账一致率 100%
+        - 支付流程延迟 <3 秒
+
+      dependencies: []
+
+      new_dependencies:
+        - alipay-easysdk (支付宝 SDK)
+        - wxpay-sdk (微信支付 SDK)
+
+  expected_outcome: |
+    核心业务稳定性提升，可行性分析评审通过
+    - 库存、订单、支付三个高风险模块得到加固
+    - 系统可靠性达到 99.9%
+
+  success_metrics:
+    - 库存查询一致性：100%
+    - 订单并发更新冲突率：0%
+    - 支付成功率：>99%
+    - 生产环境稳定运行：无严重告警
+
+---
+
+# 第二阶段：用户体验优化（第 10-11 周，2026-12-11 ~ 2026-12-24）
+# 优先级：P1（重要）
+# 目标：解决实时推送延迟、IM 加载慢、缺少审核问题
+
+phase_2:
+  name: "用户体验优化"
+  duration: "2 周"
+  start_date: "2026-12-11"
+  end_date: "2026-12-24"
+  priority: "P1"
+
+  tasks:
+
+    2_1_websocket_optimization:
+      title: "WebSocket 推送优化"
+      description: "解决定位、订单状态推送延迟 2-5 秒问题"
+      status: "待开始"
+      effort: "5-7 天"
+      owner: null
+      depends_on: ["1_1_inventory_consistency"]
+
+      problem_analysis: |
+        - 现象：用户 App 收到定位/订单更新延迟 2-5 秒
+        - 根因：
+          1. WebSocket 消息队列堆积
+          2. 单线程处理消息，处理速度慢
+          3. 消息重复发送，占用带宽
+        - 影响：用户体验不佳，配送效率低
+
+      technical_design: |
+        1. 改进消息队列：
+           - 将 LinkedList 改为 LinkedBlockingQueue（线程安全）
+           - 实现异步消息处理（线程池）
+        2. 实现消息聚合与去重：
+           - 1 秒内相同类型消息只发送最新一条
+           - 位置更新聚合：合并多次位置变化为一条
+        3. 添加推送确认机制：
+           - 客户端收到消息后需要返回 ACK
+           - 服务端追踪未确认消息，定时重发
+        4. 优化序列化：
+           - 改用 MessagePack/Protobuf（比 JSON 更快）
+
+      key_files:
+        - waimai-server/src/main/java/com/waimai/websocket/WebSocketHandler.java
+        - waimai-server/src/main/java/com/waimai/websocket/LocationHandler.java
+        - waimai-server/src/main/java/com/waimai/websocket/OrderStatusHandler.java
+        - waimai-server/src/main/java/com/waimai/config/WebSocketConfig.java
+
+      acceptance_criteria:
+        - 推送延迟 <1 秒（P95）
+        - 推送确认率 >99.9%
+        - 消息重复率 <0.1%
+        - 单客户端内存占用 <10MB
+
+      new_dependencies:
+        - msgpack-java (MessagePack 序列化)
+
+
+    2_2_im_optimization:
+      title: "IM 历史消息查询优化"
+      description: "迁移至 MongoDB，解决查询慢问题（>2秒）"
+      status: "待开始"
+      effort: "5-7 天"
+      owner: null
+      depends_on: ["phase_1"]
+
+      problem_analysis: |
+        - 现象：用户查询聊天记录需要 >2 秒
+        - 根因：MySQL 消息表数据量大，JOIN 查询效率低
+        - 影响：用户体验差
+
+      technical_design: |
+        1. 迁移消息存储至 MongoDB：
+           - 创建 ChatMessage Collection
+           - 设计高效的查询索引
+        2. 实现分页查询：
+           - 按 chatSessionId + timestamp 分页
+           - 每页 20 条消息
+        3. 实现消息缓存：
+           - 最近 100 条消息在 Redis 缓存
+           - LRU 淘汰策略
+        4. 实现消息同步：
+           - 新消息先写 Redis，定时 flush 到 MongoDB
+           - 确保一致性
+
+      key_files:
+        - waimai-server/src/main/java/com/waimai/service/ImService.java
+        - 新增：waimai-server/src/main/java/com/waimai/repository/MongoImRepository.java
+        - 新增：waimai-server/src/main/java/com/waimai/config/MongoConfig.java
+
+      acceptance_criteria:
+        - 消息查询延迟 <500ms
+        - 支持 20 条/页分页加载
+        - 消息缓存命中率 >90%
+
+      new_dependencies:
+        - spring-data-mongodb
+        - mongodb 实例（docker 或云托管）
+
+
+    2_3_content_moderation:
+      title: "内容审核集成"
+      description: "评价、菜品描述审核，防止违规内容"
+      status: "待开始"
+      effort: "3-5 天"
+      owner: null
+      depends_on: ["phase_1"]
+
+      problem_analysis: |
+        - 现象：评价、菜品中存在违规内容（广告、涉黄等）
+        - 根因：缺少内容审核机制
+        - 影响：平台形象受损，可能触发监管问题
+
+      technical_design: |
+        1. 集成阿里云内容审核 API：
+           - 评价发布时调用审核 API
+           - 菜品描述修改时调用审核 API
+        2. 实现审核结果处理：
+           - 通过：直接发布
+           - 疑似违规：人工审核队列
+           - 确定违规：拒绝发布，提示用户
+        3. 实现人工审核界面：
+           - 管理员后台查看待审核内容
+           - 一键通过/拒绝
+
+      key_files:
+        - waimai-server/src/main/java/com/waimai/service/ReviewService.java
+        - waimai-server/src/main/java/com/waimai/client/ModerationClient.java
+        - waimai-web/apps/admin-web/src/pages/ModerationQueue.vue
+
+      acceptance_criteria:
+        - 违规内容检出率 >90%
+        - 审核延迟 <2 秒
+        - 误报率 <5%
+
+      new_dependencies:
+        - aliyun-java-sdk-core (阿里云 SDK)
+
+  expected_outcome: |
+    用户体验显著提升，系统响应速度快，内容安全有保障
+
+  success_metrics:
+    - 推送延迟：<1 秒
+    - IM 查询延迟：<500ms
+    - 违规内容检出率：>90%
+
+---
+
+# 第三阶段：数据分析与 AI 完善（第 12-13 周，2026-12-25 ~ 2027-01-07）
+# 优先级：P2（重要）
+# 目标：完善 AI 功能、数据分析能力，为毕设加分
+
+phase_3:
+  name: "数据分析与 AI 完善"
+  duration: "2 周"
+  start_date: "2026-12-25"
+  end_date: "2027-01-07"
+  priority: "P2"
+
+  tasks:
+
+    3_1_recommendation_evaluation:
+      title: "推荐系统效果评估与优化"
+      description: "离线评估、A/B 测试、权重调优"
+      status: "待开始"
+      effort: "1-2 周"
+      owner: null
+      depends_on: ["2_1_websocket_optimization"]
+
+      problem_analysis: |
+        - 现象：推荐准确率 ~68%，用户点击率低
+        - 根因：
+          1. 多路召回权重未优化
+          2. 排序模型参数不合理
+          3. 冷启动策略效果不佳
+
+      technical_design: |
+        1. 离线评估（使用历史数据）：
+           - Precision@10：推荐的 10 个菜品中有多少被用户点击
+           - Recall@10：用户点击的菜品中有多少被推荐
+           - NDCG：排序顺序的相关性
+        2. A/B 测试（线上灰度）：
+           - 50% 用户使用原权重（对照组）
+           - 50% 用户使用新权重（实验组）
+           - 对比点击率、转化率、GMV
+        3. 权重动态调整：
+           - 基于离线评估结果，调整各召回源的权重
+           - 基于 A/B 测试结果，确定最优权重组合
+        4. 冷启动优化：
+           - 新用户推荐：热销菜品 + 类别相关菜品 + 评分高菜品
+
+      key_files:
+        - waimai-ai/app/recommend.py
+        - waimai-ai/app/evaluation.py （新建）
+        - waimai-ai/app/abtest.py （新建）
+
+      acceptance_criteria:
+        - Precision@10 >0.75
+        - Recall@10 >0.65
+        - NDCG >0.70
+        - 线上点击率提升 >15%
+
+      expected_outcome: |
+        推荐系统从"能用"升级到"好用"，用户体验显著提升
+
+
+    3_2_forecast_optimization:
+      title: "销量预测模型优化"
+      description: "收集历史数据，训练更准确的销量预测模型"
+      status: "待开始"
+      effort: "1 周"
+      owner: null
+      depends_on: ["phase_1"]
+
+      problem_analysis: |
+        - 现象：当前预测 MAPE >30%，准确性不足
+        - 根因：训练数据不足，特征工程简单
+
+      technical_design: |
+        1. 特征工程：
+           - 时间特征：季节、周几、几点钟
+           - 商家特征：商家等级、评分、菜品数
+           - 菜品特征：分类、价格、热度
+           - 外部特征：天气（需接入天气 API）
+        2. 模型选择：
+           - 简单方案：ARIMA 时间序列模型
+           - 进阶方案：XGBoost
+           - 高级方案：LSTM 深度学习
+        3. 模型训练：
+           - 使用过去 3 个月数据训练
+           - 验证集评估模型性能
+        4. 模型更新：
+           - 每周重新训练一次
+           - 自动对比新模型 vs 旧模型，择优选择
+
+      key_files:
+        - waimai-ai/app/forecast.py
+        - waimai-ai/app/feature_engineering.py （新建）
+
+      acceptance_criteria:
+        - 预测 MAPE <20%
+        - 商户端预测功能可用
+
+      new_dependencies:
+        - scikit-learn (机器学习库)
+        - xgboost (若使用 XGBoost)
+        - statsmodels (ARIMA 模型)
+
+
+    3_3_analytics_dashboard:
+      title: "商户数据分析面板"
+      description: "订单、收入、竞价数据可视化分析"
+      status: "待开始"
+      effort: "1 周"
+      owner: null
+      depends_on: ["phase_1"]
+
+      problem_analysis: |
+        - 现象：商户无法看到自己的经营数据分析
+        - 根因：缺少分析面板
+
+      technical_design: |
+        1. 后端数据接口：
+           - 订单统计：日订单数、平均客单价、转化率
+           - 收入统计：日收入、周收入、月收入、同比环比
+           - 竞价统计：投放费用、展示数、点击数、成本
+        2. 前端可视化：
+           - 使用 ECharts 绘制曲线图、柱状图
+           - 支持日/周/月/年切换
+           - 支持自定义时间范围
+        3. 数据导出：
+           - 支持导出 Excel
+
+      key_files:
+        - waimai-web/apps/merchant-web/src/pages/Analytics.vue
+        - waimai-server/src/main/java/com/waimai/controller/AnalyticsController.java
+        - waimai-server/src/main/java/com/waimai/service/AnalyticsService.java
+
+      acceptance_criteria:
+        - 数据加载 <2 秒
+        - 支持日/周/月/年多维度
+        - 支持自定义时间范围
+        - 支持 Excel 导出
+
+      new_dependencies:
+        - apache-poi (Excel 生成库)
+
+  expected_outcome: |
+    AI 功能完善，数据驱动决策能力具备，系统从功能型升级到智能型
+
+  success_metrics:
+    - 推荐准确率（P@10）：>75%
+    - 预测 MAPE：<20%
+    - 分析面板加载时间：<2 秒
+
+---
+
+# 第四阶段：系统健壮性（第 12-13 周并行）
+# 优先级：P2（重要）
+# 目标：提升代码质量、系统可维护性
+
+phase_4:
+  name: "系统健壮性"
+  duration: "2 周"
+  start_date: "2026-12-25"
+  end_date: "2027-01-07"
+  priority: "P2"
+  parallel: true
+
+  tasks:
+
+    4_1_unit_tests:
+      title: "单元测试补齐"
+      description: "关键业务逻辑单测（订单、推荐、库存）"
+      status: "待开始"
+      effort: "1-2 周"
+      owner: null
+      depends_on: []
+
+      technical_design: |
+        1. 测试框架：JUnit 5 + Mockito + TestContainers
+        2. 测试覆盖范围：
+           - OrderService：下单、支付、取消、超时逻辑
+           - InventoryService：库存查询、扣减、恢复
+           - RecommendService：召回、排序、冷启动
+           - CouponService：优惠券检验、扣减
+        3. 测试数据管理：
+           - 使用 TestContainers 启动临时 MySQL、Redis
+           - 测试前建表、初始数据
+           - 测试后自动清理
+
+      key_files:
+        - waimai-server/src/test/java/com/waimai/service/OrderServiceTest.java
+        - waimai-server/src/test/java/com/waimai/service/InventoryServiceTest.java
+        - waimai-server/src/test/java/com/waimai/service/RecommendServiceTest.java
+
+      acceptance_criteria:
+        - 关键类测试覆盖率 >80%
+        - 所有单测通过
+        - 测试执行时间 <5 分钟
+
+      new_dependencies:
+        - junit-jupiter (JUnit 5)
+        - mockito-core
+        - testcontainers
+
+
+    4_2_api_documentation:
+      title: "API 文档完善"
+      description: "Swagger 文档补齐，补充错误码、示例"
+      status: "待开始"
+      effort: "3-5 天"
+      owner: null
+      depends_on: []
+
+      technical_design: |
+        1. 使用 SpringDoc OpenAPI 生成 Swagger 文档
+        2. 为所有 Controller 添加 @Operation、@Parameter 注解
+        3. 为 DTO 添加 @Schema 注解
+        4. 文档内容：
+           - 接口描述
+           - 请求参数（必填、类型、示例）
+           - 响应示例（成功、失败）
+           - 错误码说明
+        5. 生成 HTML 文档，发布到 wiki
+
+      key_files:
+        - waimai-server/pom.xml (springdoc-openapi 依赖)
+        - waimai-server/src/main/java/com/waimai/controller/
+
+      acceptance_criteria:
+        - 100% 接口文档完整
+        - 文档在线访问 http://localhost:8080/swagger-ui.html
+
+      new_dependencies:
+        - springdoc-openapi-starter-webmvc-ui
+
+
+    4_3_performance_benchmark:
+      title: "性能基准测试"
+      description: "建立性能基准，优化瓶颈"
+      status: "待开始"
+      effort: "1 周"
+      owner: null
+      depends_on: ["1_1_inventory_consistency"]
+
+      technical_design: |
+        1. 使用 JMH（Java Microbenchmark Harness）进行基准测试
+        2. 关键路径性能指标：
+           - 订单创建：<200ms (P95)
+           - 推荐列表查询：<300ms (P95)
+           - 用户登录：<100ms
+           - 商家菜品查询：<150ms
+        3. 并发压力测试：
+           - 下单：1000 并发、1 分钟
+           - 推荐查询：5000 并发、5 分钟
+        4. 瓶颈分析与优化：
+           - 识别慢查询（使用 MySQL Slow Log）
+           - 添加数据库索引
+           - 优化查询逻辑
+           - 调整数据库连接池参数
+
+      key_files:
+        - 新增：waimai-server/src/test/java/com/waimai/perf/
+
+      acceptance_criteria:
+        - 订单创建：<200ms (P95)
+        - 推荐查询：<300ms (P95)
+        - 1000 并发下无超时
+
+      new_dependencies:
+        - jmh-core
+
+  expected_outcome: |
+    代码质量显著提升，系统可维护性增强，为后续维护奠定基础
+
+---
+
+# 第五阶段：生产就绪（第 14 周，2027-01-08 ~ 2027-01-14）
+# 优先级：P1（重要）
+# 目标：系统生产可用，完善部署流程、监控告警、灾备机制
+
+phase_5:
+  name: "生产就绪"
+  duration: "1 周"
+  start_date: "2027-01-08"
+  end_date: "2027-01-14"
+  priority: "P1"
+
+  tasks:
+
+    5_1_deployment_pipeline:
+      title: "部署流程优化与 CI/CD"
+      description: "完善 Docker、K8s 配置，实现自动化 CI/CD"
+      status: "待开始"
+      effort: "3-5 天"
+      owner: null
+      depends_on: ["phase_4"]
+
+      technical_design: |
+        1. GitHub Actions CI/CD 流程：
+           - Push 触发自动构建、测试
+           - 通过测试后构建 Docker 镜像
+           - 推送镜像至 Docker Hub
+           - 自动部署到测试环境
+           - 人工审批后部署生产
+        2. Docker 镜像优化：
+           - 使用多阶段构建，减小镜像大小
+           - 使用 jre-slim 基础镜像
+        3. K8s 部署（可选）：
+           - 创建 Deployment、Service、ConfigMap
+           - 配置资源限制、自动扩展
+
+      key_files:
+        - .github/workflows/ci-cd.yml (GitHub Actions)
+        - Dockerfile (优化版本)
+        - k8s/deployment.yaml (若部署到 K8s)
+
+      acceptance_criteria:
+        - 自动化构建、测试、部署
+        - 部署周期 <10 分钟
+        - 回滚能力：<1 分钟
+
+      new_dependencies:
+        - GitHub Actions (CI/CD)
+        - Docker Hub (镜像仓库)
+
+
+    5_2_monitoring_alerting:
+      title: "监控告警配置"
+      description: "Prometheus + Grafana 集成，关键指标监控"
+      status: "待开始"
+      effort: "2-3 天"
+      owner: null
+      depends_on: []
+
+      technical_design: |
+        1. Prometheus 数据采集：
+           - 配置 Micrometer（Spring Boot 内置）
+           - 暴露关键指标：http_requests, errors, latency 等
+        2. Grafana 仪表板：
+           - 创建仪表板展示关键指标
+           - 配置告警规则
+        3. 告警条件：
+           - 错误率 >1% → 立即告警
+           - P95 延迟 >1000ms → 告警
+           - 服务不可用 → 立即告警
+        4. 告警通知：
+           - Slack 集成
+           - 邮件通知
+
+      key_files:
+        - 新增：docker-compose-prod.yml (生产部署配置)
+        - 新增：prometheus.yml
+        - 新增：grafana/ 目录（仪表板配置）
+
+      acceptance_criteria:
+        - 关键指标实时监控
+        - 告警延迟 <1 分钟
+        - 告警准确率 >95%
+
+      new_dependencies:
+        - prometheus (监控系统)
+        - grafana (可视化)
+
+
+    5_3_disaster_recovery:
+      title: "灾备与恢复"
+      description: "数据备份、故障恢复流程"
+      status: "待开始"
+      effort: "2-3 天"
+      owner: null
+      depends_on: []
+
+      technical_design: |
+        1. 数据备份策略：
+           - 每天定时备份 MySQL 数据库
+           - 备份存储至 S3 或阿里云 OSS
+           - 保留最近 30 天备份
+        2. 故障恢复流程：
+           - RTO（恢复时间目标）：<30 分钟
+           - RPO（恢复点目标）：<1 小时
+        3. 故障演练：
+           - 每月进行一次故障演练
+           - 验证备份可用性
+
+      acceptance_criteria:
+        - RPO：<1 小时
+        - RTO：<30 分钟
+
+      expected_outcome: |
+        系统生产可用，具备完整的部署、监控、灾备能力
+
+  success_metrics:
+    - 部署周期：<10 分钟
+    - 告警响应时间：<1 分钟
+    - 数据备份完整性：100%
+
+---
+
+# 总体里程碑与关键决策点
+
+milestones:
+
+  - date: "2026-12-10"
+    week: 9
+    name: "第一阶段完成"
+    deliverables:
+      - 库存、订单、支付一致性得到保证
+      - 可行性分析评审通过
+      - 系统稳定性达到 99.9%
+    success_criteria:
+      - 库存查询一致性：100%
+      - 订单超卖率：0%
+      - 生产环境无严重问题
+
+  - date: "2026-12-24"
+    week: 11
+    name: "第二阶段完成"
+    deliverables:
+      - 推送延迟优化完成
+      - IM 查询加速完成
+      - 内容审核就绪
+      - 用户体验明显提升
+    success_criteria:
+      - 推送延迟：<1 秒
+      - IM 查询：<500ms
+      - 违规内容检出率：>90%
+
+  - date: "2027-01-07"
+    week: 13
+    name: "第三、四阶段完成"
+    deliverables:
+      - 推荐系统评估完成，准确率 >75%
+      - 数据分析面板就绪
+      - 单元测试覆盖率 >80%
+      - API 文档完善
+      - 性能基准建立
+    success_criteria:
+      - Precision@10：>75%
+      - 测试覆盖率：>80%
+      - P95 响应时间：<300ms
+
+  - date: "2027-01-14"
+    week: 14
+    name: "第五阶段完成"
+    deliverables:
+      - CI/CD 流程就绪
+      - 监控告警配置完成
+      - 灾备能力具备
+      - 系统可投入生产
+    success_criteria:
+      - 部署周期：<10 分钟
+      - 告警响应时间：<1 分钟
+      - RTO：<30 分钟
+
+---
+
+# 资源分配
+
+resources:
+
+  team:
+    - role: "Full-stack Developer"
+      effort: "1 FTE（全职）"
+      tasks: "全部阶段"
+
+  infrastructure:
+    - name: "MySQL 8.0"
+      status: "已部署"
+      env: "本地 + 生产"
+
+    - name: "Redis 6.0+"
+      status: "已部署"
+      env: "本地 + 生产"
+
+    - name: "RabbitMQ"
+      status: "已部署"
+      env: "本地 + 生产"
+
+    - name: "MongoDB"
+      status: "待部署"
+      effort: "阶段 2"
+
+    - name: "Prometheus + Grafana"
+      status: "待部署"
+      effort: "阶段 5"
+
+    - name: "GitHub Actions"
+      status: "待配置"
+      effort: "阶段 5"
+
+---
+
+# 风险与缓解策略
+
+risks:
+
+  - id: "R1"
+    title: "库存超卖"
+    probability: "中"
+    impact: "高"
+    mitigation: |
+      - 阶段 1 立即解决
+      - 添加并发测试防止回归
+
+  - id: "R2"
+    title: "订单状态错乱"
+    probability: "中"
+    impact: "高"
+    mitigation: |
+      - 阶段 1 完善幂等性
+      - 添加操作审计日志
+
+  - id: "R3"
+    title: "推送延迟影响体验"
+    probability: "中"
+    impact: "中"
+    mitigation: |
+      - 阶段 2 优化 WebSocket
+      - 灰度验证后全量发布
+
+  - id: "R4"
+    title: "AI 模型效果不达预期"
+    probability: "中"
+    impact: "中"
+    mitigation: |
+      - 收集用户反馈数据
+      - 迭代优化算法权重
+      - 若无法达标，降级至简单推荐
+
+  - id: "R5"
+    title: "生产故障"
+    probability: "低"
+    impact: "高"
+    mitigation: |
+      - 阶段 1-4 完善测试、监控
+      - 阶段 5 配置灾备
+      - 定期故障演练
+
+---
+
+# 成功度量
+
+metrics:
+
+  functional_metrics:
+    - name: "订单超卖率"
+      baseline: "~1%"
+      target: "0%"
+      week: 9
+
+    - name: "库存查询一致性"
+      baseline: "95%"
+      target: "100%"
+      week: 9
+
+    - name: "推荐准确率 (P@10)"
+      baseline: "68%"
+      target: ">75%"
+      week: 13
+
+    - name: "销量预测 MAPE"
+      baseline: ">30%"
+      target: "<20%"
+      week: 13
+
+  performance_metrics:
+    - name: "推送延迟 (P95)"
+      baseline: "2-5s"
+      target: "<1s"
+      week: 11
+
+    - name: "IM 查询延迟"
+      baseline: ">2s"
+      target: "<500ms"
+      week: 11
+
+    - name: "订单创建延迟 (P95)"
+      baseline: "300ms"
+      target: "<200ms"
+      week: 13
+
+    - name: "推荐列表查询 (P95)"
+      baseline: "400ms"
+      target: "<300ms"
+      week: 13
+
+  quality_metrics:
+    - name: "单元测试覆盖率"
+      baseline: "20%"
+      target: ">80%"
+      week: 13
+
+    - name: "API 文档完整率"
+      baseline: "70%"
+      target: "100%"
+      week: 13
+
+    - name: "系统可用性"
+      baseline: "99.5%"
+      target: "99.9%"
+      week: 14
+
+---
+
+# 交付物清单
+
+deliverables:
+
+  code:
+    - type: "后端代码"
+      status: "主要分支"
+      files:
+        - "src/main/java/com/waimai/service/"
+        - "src/main/java/com/waimai/controller/"
+
+    - type: "前端代码"
+      status: "四端应用"
+      files:
+        - "waimai-web/apps/"
+
+    - type: "AI 服务"
+      status: "Python FastAPI"
+      files:
+        - "waimai-ai/app/"
+
+  documentation:
+    - type: "API 文档"
+      format: "Swagger"
+      location: "http://localhost:8080/swagger-ui.html"
+
+    - type: "部署文档"
+      format: "Markdown"
+      location: "README-DEPLOYMENT.md"
+
+    - type: "性能基准"
+      format: "HTML Report"
+      location: "reports/performance-benchmark.html"
+
+  tests:
+    - type: "单元测试"
+      location: "src/test/java/com/waimai/service/"
+      coverage: ">80%"
+
+    - type: "集成测试"
+      location: "src/test/java/com/waimai/integration/"
+
+  infrastructure:
+    - type: "Docker Compose"
+      file: "docker-compose-prod.yml"
+
+    - type: "CI/CD 流程"
+      file: ".github/workflows/ci-cd.yml"
+
+    - type: "监控配置"
+      files:
+        - "prometheus.yml"
+        - "grafana/dashboards/"
+
+---
+
+end_of_plan: true
+generated_at: "2026-11-27T00:00:00Z"
+version: "1.0"

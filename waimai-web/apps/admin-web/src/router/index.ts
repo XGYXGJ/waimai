@@ -13,6 +13,7 @@ const routes = [
   { path: '/bid', component: () => import('@/pages/Bid.vue') },
   { path: '/config', component: () => import('@/pages/Config.vue') },
   { path: '/ai-models', component: () => import('@/pages/AiModels.vue') },
+  { path: '/recommend-monitor', component: () => import('@/pages/RecommendMonitor.vue') },
 ];
 
 const router = createRouter({ history: createWebHistory(), routes });

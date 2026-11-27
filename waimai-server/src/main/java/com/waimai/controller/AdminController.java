@@ -149,4 +149,18 @@ public class AdminController {
                                                 @RequestParam(defaultValue = "20") int size) {
         return R.ok(operationLogService.page(action, page, size));
     }
+
+    /* ---------- 推荐系统监控 ---------- */
+
+    /** 近7天推荐曝光来源分布（USERCF/ITEMCF/TAG/HOT/GEO 各自占比） */
+    @GetMapping("/recommend/source-stats")
+    public R<?> recommendSourceStats() {
+        return R.ok(adminService.recommendSourceStats());
+    }
+
+    /** 推荐转化漏斗：曝光 → 点击 → 下单（近7天） */
+    @GetMapping("/recommend/funnel")
+    public R<?> recommendFunnel() {
+        return R.ok(adminService.recommendFunnel());
+    }
 }

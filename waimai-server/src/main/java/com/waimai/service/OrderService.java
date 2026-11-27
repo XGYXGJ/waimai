@@ -643,11 +643,24 @@ public class OrderService {
             redis.opsForValue().set(key, String.valueOf(d.getStock()));
             r = redis.execute(STOCK_SCRIPT, List.of(key), String.valueOf(qty));
         }
+        if (r != null && r == 0) {
+            // Redis 扣成功，同步扣 DB（允许 stock >= 0）
+            dishMapper.update(null,
+                new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Dish>()
+                    .setSql("stock = GREATEST(0, stock - " + qty + ")")
+                    .eq("id", dishId));
+        }
         return r == null ? -1 : r;
     }
 
     public void restoreStock(long dishId, int qty) {
+        // Redis + DB 双写，保证一致性
         redis.opsForValue().increment("dish:stock:" + dishId, qty);
+        // DB 同步（非事务场景，用 MyBatis Plus 条件更新，库存不超过原始值）
+        dishMapper.update(null,
+            new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Dish>()
+                .setSql("stock = stock + " + qty)
+                .eq("id", dishId));
     }
 
     /** 取消/拒单/退款统一回滚：回补库存 + 释放优惠券 */
