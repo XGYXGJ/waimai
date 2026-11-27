@@ -221,7 +221,10 @@ public class RiderService {
         vo.put("todayOrders", today == null ? 0 : today.intValue());
         vo.put("inFlightOrders", inFlight == null ? 0 : inFlight.intValue());
         vo.put("wsOnline", wsOnline);
-        vo.put("online", wsOnline || (inFlight != null && inFlight > 0));
+        // 在线 = WebSocket 连着 或 work_status 已上线(1/2) 或 在途有单
+        vo.put("online", wsOnline
+                || (r.getWorkStatus() != null && r.getWorkStatus() >= WORK_IDLE)
+                || (inFlight != null && inFlight > 0));
         vo.put("createdAt", r.getCreatedAt());
         return vo;
     }
@@ -240,7 +243,11 @@ public class RiderService {
             }
             r.setWorkStatus(WORK_REST);
         } else {
-            refreshWorkStatus(riderId);
+            // 直接设为空闲（1），不调 refreshWorkStatus，避免 updateById 覆盖
+            Long inFlight = ordersMapper.selectCount(new QueryWrapper<Orders>()
+                    .eq("rider_id", riderId)
+                    .in("status", "WAITING_PICKUP", "DELIVERING"));
+            r.setWorkStatus(inFlight != null && inFlight > 0 ? WORK_BUSY : WORK_IDLE);
         }
         riderMapper.updateById(r);
     }
