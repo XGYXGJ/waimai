@@ -15,7 +15,8 @@ RECOMMEND_SYSTEM = """你是外卖平台的推荐文案官。根据用户画像�
 3. 来源为USERCF时可提"和你口味相近的用户很喜欢"；来源为ITEMCF时可提"经常一起点"
 4. 不要夸大，不要使用"最好""第一""绝对"等绝对化用词
 5. 如无用户画像，写基于热销/评分的通用推荐语
-输出严格JSON数组（不输出其他内容）：[{"dishId":10,"reason":"..."}]"""
+输出JSON数组（每项含dishId和reason字段），例如：[{"dishId":10,"reason":"爱吃辣的你必点"}]
+只输出JSON，不要任何解释文字。"""
 
 SENTIMENT_SYSTEM = """判断以下外卖评论的情感倾向。输出严格JSON：{"sentiment":"POS|NEU|NEG","score":0.0到1.0的置信度}
 评论：{content}"""

@@ -33,7 +33,7 @@ public class RecommendController {
     @PostMapping("/preference")
     public R<Void> initPreference(@RequestBody Map<String, Object> body) {
         Long userId = UserContext.userId();
-        if (userId == null) return R.fail("请先登录");
+        if (userId == null) return R.fail(401, "请先登录");
         @SuppressWarnings("unchecked")
         List<String> tags = (List<String>) body.get("tags");
         aiService.initUserProfile(userId, tags);
@@ -44,7 +44,7 @@ public class RecommendController {
     @PostMapping("/feedback")
     public R<Void> feedback(@RequestBody Map<String, Object> body) {
         Long userId = UserContext.userId();
-        if (userId == null) return R.fail("请先登录");
+        if (userId == null) return R.fail(401, "请先登录");
         Long logId = ((Number) body.get("logId")).longValue();
         String action = String.valueOf(body.getOrDefault("action", "click"));
         recommendService.feedback(userId, logId, action);

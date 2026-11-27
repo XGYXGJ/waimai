@@ -69,12 +69,16 @@ def recommend(payload: dict, _: str = Depends(verify_token)):
         {"role": "user",   "content": json.dumps(user_msg, ensure_ascii=False)},
     ]
     try:
-        raw   = get_llm().chat(messages, json_mode=True, max_tokens=600)
+        raw   = get_llm().chat(messages, json_mode=False, max_tokens=600)
+        logger.debug("推荐理由原始返回: %s", raw[:200])
         items = parse_json(raw)
-        if isinstance(items, dict) and "items" in items:
-            items = items["items"]
+        # 兼容 {"items":[...]}, {"reasons":[...]}, 或直接 [...]
+        if isinstance(items, dict):
+            items = items.get("items") or items.get("reasons") or items.get("data") or []
         if not isinstance(items, list):
-            raise ValueError("返回格式不是数组")
+            raise ValueError(f"返回格式不是数组: {type(items)}")
+        # 过滤掉缺少必要字段的条目
+        items = [i for i in items if isinstance(i, dict) and "dishId" in i and "reason" in i]
         return {"items": items, "degraded": False}
     except LlmError as e:
         logger.warning("推荐理由 LLM 全降级: %s", e)
