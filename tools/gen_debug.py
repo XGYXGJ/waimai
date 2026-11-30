@@ -1,6 +1,7 @@
+import os
 import httpx, json
 
-KEY = "***REMOVED***"
+KEY = os.environ.get("DEEPSEEK_API_KEY", "")
 
 r = httpx.post("https://api.deepseek.com/chat/completions",
     headers={"Authorization": f"Bearer {KEY}"},

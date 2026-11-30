@@ -2,9 +2,10 @@
 用 Deepseek 生成用户端响应式桌面布局 CSS。
 PC 端（>=768px）：居中容器 + 侧边筛选栏 + 双列商家列表。
 """
+import os
 import httpx
 
-KEY = "***REMOVED***"
+KEY = os.environ.get("DEEPSEEK_API_KEY", "")
 
 PROMPT = """为外卖用户端H5（Vue3+Vant4）生成响应式桌面端全局CSS。
 

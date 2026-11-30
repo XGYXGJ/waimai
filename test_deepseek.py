@@ -1,9 +1,10 @@
+import os
 import httpx, json, sys
 sys.stdout.reconfigure(encoding='utf-8')
 
 r = httpx.post(
     'https://api.deepseek.com/chat/completions',
-    headers={'Authorization': 'Bearer ***REMOVED***'},
+    headers={'Authorization': 'Bearer ' + os.environ.get('DEEPSEEK_API_KEY', '')},
     json={
         'model': 'deepseek-flash',
         'messages': [{'role': 'user', 'content': '用三句话介绍外卖系统的核心模块'}],
