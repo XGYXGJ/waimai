@@ -166,6 +166,10 @@ public class DataInitializer implements CommandLineRunner {
         putIfAbsent("delivery.max_fee", "0.00", "单笔配送费上限(元)，0 表示不限制");
         putIfAbsent("commission.merchant.rate", "0.10", "平台对商家的抽成比例(0~1)");
         putIfAbsent("commission.rider.rate", "0.05", "平台对骑手的抽成比例(0~1)");
+        // 模拟支付（pay.cashier.base_url 留空 = 自动探测局域网 IP 拼收银台地址）
+        putIfAbsent("pay.mock.fail_rate", "0", "模拟支付失败率(0~1)，用于演示支付异常分支");
+        putIfAbsent("pay.mock.delay_ms", "2000", "模拟收银台处理时长(毫秒)");
+        putIfAbsent("pay.cashier.base_url", "", "扫码收银台地址前缀，留空则自动探测局域网IP");
     }
 
     private void putIfAbsent(String key, String value, String desc) {

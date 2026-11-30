@@ -29,10 +29,20 @@ export const apiCartClear = () => del('/cart/clear');
 // 配送费按「商家 → 收货地址」的距离动态计算，所以传 addressId 才能拿到真实配送费
 export const apiOrderPreview = (merchantId: number, addressId?: number) => get('/order/preview', { merchantId, addressId });
 export const apiOrderCreate = (data: any) => post<Order>('/order', data);
-export const apiOrderPay = (id: number) => post(`/order/${id}/pay`);
+// 支付：创建支付单，返回 { tradeNo, payAmount, payUrl }（payUrl 为扫码收银台地址），
+// 订单状态由网关回调（/pay/mock/notify）驱动，不再由本接口直接迁移
+export const apiOrderPay = (id: number) => post<{ tradeNo: string; payAmount: number; payUrl: string }>(`/order/${id}/pay`);
 export const apiOrderCancel = (id: number) => post(`/order/${id}/cancel`);
 export const apiMyOrders = (status?: string, page = 1, size = 10) => get('/order/my', { status, page, size });
 export const apiOrderDetail = (id: number) => get(`/order/${id}`);
+
+// 支付（模拟网关）
+// 模拟网关异步通知：收银台页（任何人）访问后触发，后端幂等
+export const apiPayNotify = (tradeNo: string) => post('/pay/mock/notify', { tradeNo });
+// 按流水号查支付凭证（收银台匿名场景）
+export const apiPayTrade = (tradeNo: string) => get<{ tradeNo: string; status: string; orderNo: string; amount: number; failReason?: string }>(`/pay/trade/${tradeNo}`);
+// 按订单查支付凭证（支付页轮询，需登录）
+export const apiPayStatus = (orderId: number) => get<{ tradeNo: string; status: string }>(`/pay/order/${orderId}`);
 
 // 地址
 export const apiAddresses = () => get<Address[]>('/user/addresses');
