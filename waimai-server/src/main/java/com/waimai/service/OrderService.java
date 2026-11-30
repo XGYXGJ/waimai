@@ -46,6 +46,7 @@ public class OrderService {
     private final AddressMapper addressMapper;
     private final UserMapper userMapper;
     private final RiderMapper riderMapper;
+    private final PaymentMapper paymentMapper;
     private final UserBehaviorMapper behaviorMapper;
     private final ReviewMapper reviewMapper;
     private final CartService cartService;
@@ -389,13 +390,14 @@ public class OrderService {
         return BigDecimal.valueOf(v).stripTrailingZeros().toPlainString();
     }
 
-    /** 模拟支付：PENDING_PAYMENT → PAID */
+    /**
+     * 支付成功后的订单侧动作（payTime 落库 + 商户新订单推送 + 用户状态推送）。
+     * 由 PaymentService.handleNotify 在订单状态机迁移到 PAID 后调用（网关回调驱动）。
+     */
     @Transactional
-    public void pay(Long userId, Long orderId) {
-        Orders order = requireOwned(orderId, userId);
-        if (!transit(orderId, "PENDING_PAYMENT", "PAID", "user:" + userId)) {
-            throw new BizException(ResultCode.ORDER_STATUS_CHANGED, "订单状态已变更（可能已超时取消）");
-        }
+    public void afterPaid(Long orderId) {
+        Orders order = ordersMapper.selectById(orderId);
+        if (order == null) return;
         Orders upd = new Orders();
         upd.setId(orderId);
         upd.setPayTime(LocalDateTime.now());
@@ -403,7 +405,7 @@ public class OrderService {
 
         Merchant m = merchantMapper.selectById(order.getMerchantId());
         wsPusher.pushNewOrder(m.getUserId(), orderId, order.getPayAmount().doubleValue());
-        wsPusher.pushOrderStatus(userId, orderId, order.getOrderNo(), "PENDING_PAYMENT", "PAID");
+        wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "PENDING_PAYMENT", "PAID");
         notificationService.notify(m.getUserId(), "ORDER_STATUS", "新订单",
                 "您有一笔新订单 " + order.getOrderNo() + "，实付 " + order.getPayAmount() + " 元");
     }
@@ -423,6 +425,7 @@ public class OrderService {
                 throw new BizException(ResultCode.ORDER_STATUS_CHANGED, "商家已接单，无法取消");
             }
             markCancel(orderId, "用户取消（自动退款）", "USER");
+            markPaymentRefunded(orderId);
         } else {
             throw new BizException("当前状态不可取消");
         }
@@ -440,6 +443,7 @@ public class OrderService {
         if (order == null || !"PENDING_PAYMENT".equals(order.getStatus())) return;
         if (!transit(orderId, "PENDING_PAYMENT", "CANCELLED", "SYSTEM")) return;
         markCancel(orderId, "超时未支付，系统自动取消", "SYSTEM");
+        markPaymentClosed(orderId);
         rollback(order);
         wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "PENDING_PAYMENT", "CANCELLED");
         notificationService.notify(order.getUserId(), "ORDER_STATUS", "订单已取消",
@@ -471,6 +475,7 @@ public class OrderService {
             throw new BizException(ResultCode.ORDER_STATUS_CHANGED, "订单状态已变更");
         }
         markCancel(orderId, "商家拒单：" + (reason == null ? "" : reason) + "（自动退款）", "MERCHANT");
+        markPaymentRefunded(orderId);
         rollback(order);
         wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "PAID", "REFUNDED");
         notificationService.notify(order.getUserId(), "ORDER_STATUS", "订单已退款",
@@ -687,7 +692,7 @@ public class OrderService {
     }
 
     /** 条件状态迁移（乐观锁），成功返回 true */
-    private boolean transit(Long orderId, String from, String to, String operator) {
+    public boolean transit(Long orderId, String from, String to, String operator) {
         int rows = ordersMapper.update(null,
                 new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Orders>()
                         .set("status", to)
@@ -711,6 +716,38 @@ public class OrderService {
 
     private String getStatus(Long orderId) {
         return ordersMapper.selectById(orderId).getStatus();
+    }
+
+    /**
+     * 退款落库：订单迁移到 REFUNDED 后，把 SUCCESS 支付单置为 REFUNDED（幂等，重复调用无副作用）。
+     * 无 SUCCESS 支付单时静默返回（兼容历史订单）。
+     */
+    private void markPaymentRefunded(Long orderId) {
+        Payment p = paymentMapper.selectOne(new QueryWrapper<Payment>()
+                .eq("order_id", orderId)
+                .eq("status", "SUCCESS")
+                .orderByDesc("id")
+                .last("LIMIT 1"));
+        if (p == null || "REFUNDED".equals(p.getStatus())) return;
+        p.setStatus("REFUNDED");
+        p.setRefundNo("RF" + p.getTradeNo());
+        p.setRefundAmount(p.getAmount());
+        p.setRefundTime(LocalDateTime.now());
+        paymentMapper.updateById(p);
+        log.info("[Pay] 退款落库 orderId={} refundNo={}", orderId, p.getRefundNo());
+    }
+
+    /** 订单超时取消后，把未支付的 CREATED 支付单置为 CLOSED（与网关回调的迟到通知互斥兜底） */
+    private void markPaymentClosed(Long orderId) {
+        Payment p = paymentMapper.selectOne(new QueryWrapper<Payment>()
+                .eq("order_id", orderId)
+                .eq("status", "CREATED")
+                .orderByDesc("id")
+                .last("LIMIT 1"));
+        if (p == null) return;
+        p.setStatus("CLOSED");
+        p.setFailReason("订单超时未支付，系统自动取消");
+        paymentMapper.updateById(p);
     }
 
     private List<Map<String, Object>> itemsOfCart(Long userId, Long merchantId) {
@@ -773,7 +810,7 @@ public class OrderService {
         return riderMapper.selectOne(new QueryWrapper<Rider>().eq("user_id", userId));
     }
 
-    private Orders requireOwned(Long orderId, Long userId) {
+    public Orders requireOwned(Long orderId, Long userId) {
         Orders o = ordersMapper.selectById(orderId);
         if (o == null || !o.getUserId().equals(userId)) throw new BizException(ResultCode.NOT_FOUND, "订单不存在");
         return o;

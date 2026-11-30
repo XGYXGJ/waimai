@@ -79,6 +79,29 @@
         <div class="tip">模拟支付，不产生真实扣款</div>
       </section>
     </div>
+
+    <!-- 模拟收银台浮层：二维码 + 轮询支付结果 -->
+    <van-popup v-model:show="showCashier" position="bottom" round :close-on-click-overlay="false" @closed="stopPolling">
+      <div class="cashier">
+        <div class="cashier-head">
+          <span class="cashier-title">模拟收银台</span>
+          <van-tag plain type="warning">模拟支付环境</van-tag>
+        </div>
+        <div class="cashier-amount price">{{ money(amount) }}</div>
+        <div class="cashier-qr-wrap">
+          <img v-if="qrDataUrl" :src="qrDataUrl" class="cashier-qr" alt="支付二维码" />
+          <div v-else class="cashier-qr-loading">二维码生成中…</div>
+        </div>
+        <div class="cashier-tip">请用手机「扫一扫」扫描二维码完成支付<br />（需与服务器在同一局域网）</div>
+        <div class="cashier-url">{{ payUrl }}</div>
+        <van-divider hairline>没有第二台设备？</van-divider>
+        <van-button
+          round block type="primary" color="var(--wm-primary)" class="cashier-btn"
+          :loading="mockPaying" @click="mockPayHere"
+        >在本页直接模拟支付</van-button>
+        <van-button round block plain class="cashier-btn cashier-btn--cancel" @click="closeCashier">取消</van-button>
+      </div>
+    </van-popup>
   </div>
 </template>
 
@@ -86,7 +109,8 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showToast, showConfirmDialog } from 'vant';
-import { apiOrderDetail, apiOrderPay, apiOrderCancel } from '@/api';
+import QRCode from 'qrcode';
+import { apiOrderDetail, apiOrderPay, apiOrderCancel, apiPayStatus, apiPayNotify } from '@/api';
 
 const route = useRoute();
 const router = useRouter();
@@ -182,10 +206,20 @@ async function pay() {
   if (expired.value || paying.value) return;
   paying.value = true;
   try {
-    await apiOrderPay(orderId);
+    // 创建支付单：订单状态由网关回调驱动，本页展示二维码并轮询支付结果
+    const res: any = await apiOrderPay(orderId);
+    tradeNo.value = res?.tradeNo || '';
+    payUrl.value = res?.payUrl || '';
+    try {
+      qrDataUrl.value = payUrl.value
+        ? await QRCode.toDataURL(payUrl.value, { width: 220, margin: 1 })
+        : '';
+    } catch {
+      qrDataUrl.value = '';
+    }
     stopTimer();
-    showToast('支付成功');
-    setTimeout(() => router.replace(`/orders/${orderId}`), 800);
+    showCashier.value = true;
+    startPolling();
   } catch (e: any) {
     // 超时被系统取消 / 商家已接单 等：刷新成真实状态，而不是只弹一句 toast
     if (e?.code === CODE_ORDER_STATUS_CHANGED) {
@@ -193,10 +227,72 @@ async function pay() {
       await refreshStatus();
       return;
     }
-    showToast(e.message || '支付失败');
+    showToast(e.message || '创建支付单失败');
   } finally {
     paying.value = false;
   }
+}
+
+/* ================= 模拟收银台 ================= */
+
+const showCashier = ref(false);
+const tradeNo = ref('');
+const payUrl = ref('');
+const qrDataUrl = ref('');
+const mockPaying = ref(false);
+let pollTimer: number | null = null;
+
+function startPolling() {
+  stopPolling();
+  pollTimer = window.setInterval(async () => {
+    if (!tradeNo.value) return;
+    try {
+      const st: any = await apiPayStatus(orderId);
+      if (st?.status === 'SUCCESS') {
+        onPaid();
+      } else if (st?.status === 'CLOSED') {
+        stopPolling();
+        showCashier.value = false;
+        showToast('支付单已关闭（订单超时取消）');
+        await refreshStatus();
+      }
+    } catch {
+      /* 轮询失败忽略，下一轮再试 */
+    }
+  }, 2000);
+}
+
+function stopPolling() {
+  if (pollTimer !== null) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+}
+
+function onPaid() {
+  stopPolling();
+  showCashier.value = false;
+  showToast('支付成功');
+  setTimeout(() => router.replace(`/orders/${orderId}`), 800);
+}
+
+/** 桌面端无第二台设备时的兜底：直接在本页触发模拟网关回调 */
+async function mockPayHere() {
+  if (mockPaying.value || !tradeNo.value) return;
+  mockPaying.value = true;
+  try {
+    await apiPayNotify(tradeNo.value);
+    onPaid();
+  } catch (e: any) {
+    showToast(e?.message || '模拟支付失败，请重试');
+  } finally {
+    mockPaying.value = false;
+  }
+}
+
+function closeCashier() {
+  showCashier.value = false;
+  stopPolling();
 }
 
 async function cancel() {
@@ -258,7 +354,10 @@ onMounted(async () => {
   }
 });
 
-onUnmounted(stopTimer);
+onUnmounted(() => {
+  stopTimer();
+  stopPolling();
+});
 </script>
 
 <style scoped>
@@ -442,5 +541,77 @@ onUnmounted(stopTimer);
   min-height: var(--wm-tap-min);
   margin-top: var(--wm-space-4);
   align-self: stretch;
+}
+
+/* ---------------- 模拟收银台浮层 ---------------- */
+.cashier {
+  padding: var(--wm-space-5) var(--wm-space-4) calc(var(--wm-space-4) + env(safe-area-inset-bottom));
+  text-align: center;
+}
+
+.cashier-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--wm-space-2);
+}
+
+.cashier-title {
+  font-size: var(--wm-font-lg);
+  font-weight: 600;
+  color: var(--wm-text-1);
+}
+
+.cashier-amount {
+  margin-top: var(--wm-space-2);
+  font-size: var(--wm-font-2xl);
+  font-weight: 700;
+}
+
+.cashier-qr-wrap {
+  display: grid;
+  place-items: center;
+  width: 220px;
+  height: 220px;
+  margin: var(--wm-space-4) auto 0;
+  background: #fff;
+  border-radius: var(--wm-radius-md);
+  border: 1px solid var(--wm-border);
+}
+
+.cashier-qr {
+  width: 200px;
+  height: 200px;
+  display: block;
+}
+
+.cashier-qr-loading {
+  font-size: var(--wm-font-sm);
+  color: var(--wm-text-4);
+}
+
+.cashier-tip {
+  margin-top: var(--wm-space-3);
+  font-size: var(--wm-font-sm);
+  line-height: var(--wm-leading-normal);
+  color: var(--wm-text-3);
+}
+
+.cashier-url {
+  margin-top: var(--wm-space-2);
+  padding: 0 var(--wm-space-4);
+  font-size: var(--wm-font-xs);
+  word-break: break-all;
+  color: var(--wm-text-4);
+}
+
+.cashier-btn {
+  min-height: var(--wm-tap-min);
+  font-size: var(--wm-font-md);
+}
+
+.cashier-btn--cancel {
+  margin-top: var(--wm-space-3);
+  color: var(--wm-text-2);
 }
 </style>

@@ -5,6 +5,7 @@ import com.waimai.common.context.UserContext;
 import com.waimai.common.result.R;
 import com.waimai.dto.WebDTO;
 import com.waimai.service.OrderService;
+import com.waimai.service.PaymentService;
 import com.waimai.service.RiderService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
@@ -17,6 +18,7 @@ import java.util.Map;
 public class OrderController {
 
     private final OrderService orderService;
+    private final PaymentService paymentService;
     private final RiderService riderService;
 
     /* ---------- 用户端 ---------- */
@@ -33,9 +35,9 @@ public class OrderController {
     }
 
     @PostMapping("/{id}/pay")
-    public R<Void> pay(@PathVariable Long id) {
-        orderService.pay(UserContext.userId(), id);
-        return R.ok();
+    public R<Map<String, Object>> pay(@PathVariable Long id) {
+        // 创建支付单并返回收银台参数（tradeNo/payAmount/payUrl），订单状态由网关回调驱动
+        return R.ok(paymentService.precreate(UserContext.userId(), id));
     }
 
     @PostMapping("/{id}/cancel")

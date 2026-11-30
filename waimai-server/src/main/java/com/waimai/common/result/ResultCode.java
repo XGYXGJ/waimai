@@ -20,4 +20,8 @@ public class ResultCode {
     public static final int OUT_OF_DELIVERY_RANGE = 40014;
     /** 请求过于频繁（登录/注册 IP 限流） */
     public static final int TOO_MANY_REQUESTS = 40015;
+    /** 支付单不存在 */
+    public static final int PAY_TRADE_NOT_FOUND = 40016;
+    /** 支付单状态不允许该操作（已关闭/已退款） */
+    public static final int PAY_STATUS_INVALID = 40017;
 }

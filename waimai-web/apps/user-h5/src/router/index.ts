@@ -8,6 +8,8 @@ const routes = [
   { path: '/merchant/:id', component: () => import('@/pages/MerchantDetail.vue') },
   { path: '/cart', component: () => import('@/pages/Cart.vue') },
   { path: '/pay/:orderId', component: () => import('@/pages/Pay.vue') },
+  // 扫码收银台：手机扫二维码后访问，「网关视角」页面，无需登录
+  { path: '/pay/cashier/:tradeNo', component: () => import('@/pages/PayCashier.vue') },
   { path: '/orders', component: () => import('@/pages/Orders.vue') },
   { path: '/orders/:id', component: () => import('@/pages/OrderDetail.vue') },
   { path: '/orders/:id/track', component: () => import('@/pages/Track.vue') },
@@ -31,7 +33,8 @@ const router = createRouter({
 const publicPaths = ['/login'];
 
 router.beforeEach((to) => {
-  if (publicPaths.includes(to.path)) return true;
+  // /pay/cashier/** 是模拟网关的收银台页（手机扫码后匿名访问），与登录页同属公开路径
+  if (publicPaths.includes(to.path) || to.path.startsWith('/pay/cashier')) return true;
   // 只判断 access token 会在 2 小时后把 7/30 天的 refresh token 一并 clearAuth() 销毁，
   // 静默续期就永远没机会执行 → 这里改用「会话是否仍可用」
   if (!hasValidSession()) {
