@@ -339,7 +339,7 @@ C:\Users\DOGorGOD\waimai\mcp_logs\deepseek_calls.jsonl
 编辑 `mcp_server.py`，找到这些行修改：
 
 ```python
-DEEPSEEK_API_KEY = "***REMOVED***"  # 修改 API Key
+DEEPSEEK_API_KEY = "<你的API密钥>"  # 修改 API Key
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"  # 修改 API 地址
 DEEPSEEK_MODEL = "deepseek-flash"  # 修改模型（deepseek-coder 等）
 ```

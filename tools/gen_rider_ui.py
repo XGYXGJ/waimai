@@ -2,9 +2,10 @@
 用 Deepseek chat 生成骑手端和用户端 UI 优化代码。
 使用 deepseek-chat（非推理模型），避免 reasoning token 耗尽问题。
 """
+import os
 import httpx, json
 
-KEY = "***REMOVED***"
+KEY = os.environ.get("DEEPSEEK_API_KEY", "")
 
 def call(prompt: str, max_tokens: int = 4000) -> str:
     r = httpx.post("https://api.deepseek.com/chat/completions",

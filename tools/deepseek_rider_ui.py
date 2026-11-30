@@ -2,10 +2,24 @@
 用 Deepseek 生成骑手端 Hall.vue 现代化 UI 优化代码。
 参考美团骑手 APP 风格：绿色主题、卡片阴影、大按钮、状态进度条。
 """
-import httpx, sys, json
+import httpx, sys, json, os
+from pathlib import Path
 
-DEEPSEEK_API_KEY = "***REMOVED***"
-DEEPSEEK_BASE_URL = "https://api.deepseek.com"
+
+def _load_env(env_path: Path) -> None:
+    """加载项目根目录 .env（不存在则跳过，依赖系统环境变量）"""
+    if env_path.exists():
+        for line in env_path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, _, v = line.partition("=")
+                os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+_load_env(Path(__file__).resolve().parents[1] / ".env")
+
+DEEPSEEK_API_KEY = os.environ.get("DEEPSEEK_API_KEY", "")
+DEEPSEEK_BASE_URL = os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com")
 
 CURRENT_HALL_CSS = """
 /* 现有 Hall.vue 的 CSS（需要升级） */

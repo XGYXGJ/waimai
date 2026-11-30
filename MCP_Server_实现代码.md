@@ -22,7 +22,7 @@
 deepseek:
   base_url: "https://api.deepseek.com"
   model: "deepseek-flash"
-  api_key: "***REMOVED***"
+  api_key: "<你的API密钥>"
   capabilities:
     - 文本生成与分析
     - 代码编写与审查
@@ -90,7 +90,7 @@ server = Server("waimai-local-tools")
 
 # ============ Deepseek 相关 ============
 
-DEEPSEEK_API_KEY = "***REMOVED***"
+DEEPSEEK_API_KEY = "<你的API密钥>"
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 DEEPSEEK_MODEL = "deepseek-flash"
 

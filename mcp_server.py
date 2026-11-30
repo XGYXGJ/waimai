@@ -6,6 +6,7 @@ Allows Claude to call Deepseek API directly
 
 import httpx
 import json
+import os
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -19,8 +20,20 @@ except ImportError:
     sys.exit(1)
 
 # ============ Deepseek 配置 ============
-DEEPSEEK_API_KEY = "***REMOVED***"
-DEEPSEEK_BASE_URL = "https://api.deepseek.com"
+# API Key 从环境变量或项目根目录 .env 读取，不要硬编码到代码中
+def _load_env(env_path: Path) -> None:
+    if env_path.exists():
+        for line in env_path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, _, v = line.partition("=")
+                os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+_load_env(Path(__file__).resolve().parent / ".env")
+
+DEEPSEEK_API_KEY = os.environ.get("DEEPSEEK_API_KEY", "")
+DEEPSEEK_BASE_URL = os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com")
 DEEPSEEK_MODEL = "deepseek-flash"
 
 # ============ 本地日志目录 ============

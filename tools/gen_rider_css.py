@@ -1,6 +1,6 @@
 import sys, httpx
 
-KEY = "***REMOVED***"
+KEY = os.environ.get("DEEPSEEK_API_KEY", "")
 PROMPT = """为外卖骑手APP（Vue3+Vant4）抢单大厅页面重新设计完整CSS样式。
 
 设计规范：
@@ -42,7 +42,7 @@ with open(r"E:\BiSHe\waimai\tools\hall_new_style.css", "w", encoding="utf-8") as
 
 print(f"生成完成，共 {len(content)} 字符")
 
-KEY = "***REMOVED***"
+KEY = os.environ.get("DEEPSEEK_API_KEY", "")
 PROMPT = """为外卖骑手APP（Vue3+Vant4）抢单大厅页面重新设计完整CSS样式。
 
 设计规范：
