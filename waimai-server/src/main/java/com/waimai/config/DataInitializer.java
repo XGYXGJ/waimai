@@ -148,6 +148,8 @@ public class DataInitializer implements CommandLineRunner {
     private void initSysConfig() {
         putIfAbsent("map.js_key", "", "高德地图 Web 端 JS API Key（管理端配置）");
         putIfAbsent("map.security_code", "", "高德地图安全密钥 securityJsCode（JS API 2.0 必填，与 Key 配套）");
+        putIfAbsent("map.amap.js_key", "", "高德 JS API Key（管理端配置）");
+        putIfAbsent("map.amap.web_key", "", "高德 Web 服务 Key（路径规划）");
         putIfAbsent("llm.provider", "deepseek", "LLM 提供商 deepseek/qwen");
         putIfAbsent("llm.api_key", "", "LLM API Key（管理端配置）");
         putIfAbsent("llm.base_url", "https://api.deepseek.com/v1", "LLM 接口地址");

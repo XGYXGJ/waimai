@@ -39,7 +39,7 @@
 import { ref, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { WsClient, loadAmap, formatDistance, distanceKm } from '@waimai/shared';
-import { apiReportLocation, apiOrderDetail } from '@/api';
+import { apiReportLocation, apiOrderDetail, apiGetDeliveryRoute } from '@/api';
 
 const route = useRoute();
 const router = useRouter();
@@ -153,11 +153,37 @@ function applyPosition(lng: number, lat: number, report = true) {
 
 let routePoints: [number, number][] = [];
 let currentIndex = 0;
+/** 路线来源：amap=后端高德骑行路线，linear=前端直线插值降级 */
+const routeSource = ref<'amap' | 'linear' | 'none'>('none');
 
-/** 沿直线插值生成路线，起点=自己，终点=顾客（不再凭空造点） */
-function buildRoute() {
+/**
+ * 优先拉后端规划好的高德骑行路线（接单时后端异步写入 Redis）；
+ * 拉不到（Key 未配、网络失败、路线还没生成）降级为直线插值。
+ */
+async function buildRoute() {
   routePoints = [];
-  if (!hasDest() || selfLng == null || selfLat == null) return;
+  currentIndex = 0;
+  if (!hasDest()) { routeSource.value = 'none'; return; }
+
+  // 1) 后端高德路线
+  try {
+    const res: any = await apiGetDeliveryRoute(orderId);
+    const pts = res?.points as [number, number][] | null | undefined;
+    if (Array.isArray(pts) && pts.length > 1) {
+      routePoints = pts.map(([lng, lat]) => [Number(lng), Number(lat)]);
+      routeSource.value = 'amap';
+      return;
+    }
+  } catch { /* 静默降级 */ }
+
+  // 2) 直线插值降级
+  buildRouteLinear();
+}
+
+/** 直线插值生成路线，起点=自己，终点=顾客（原逻辑保留作为降级路径） */
+function buildRouteLinear() {
+  routePoints = [];
+  if (!hasDest() || selfLng == null || selfLat == null) { routeSource.value = 'none'; return; }
   const steps = 12;
   for (let i = 1; i <= steps; i++) {
     const t = i / steps;
@@ -166,10 +192,11 @@ function buildRoute() {
       Number((selfLat + ((destLat as number) - selfLat) * t).toFixed(6)),
     ]);
   }
+  routeSource.value = 'linear';
   currentIndex = 0;
 }
 
-function startSimulate() {
+async function startSimulate() {
   stopSimulate();
   // 切回模拟必须把真实 GPS 的 watch 停掉。原来只在 startRealGps 里 clearWatch，
   // 于是「真实定位 → 切回模拟」后 watch 仍在跑：下一个真实坐标会调用 applyPosition
@@ -178,7 +205,7 @@ function startSimulate() {
     navigator.geolocation.clearWatch(geoWatch);
     geoWatch = null;
   }
-  buildRoute();
+  await buildRoute();
   if (!routePoints.length) {
     // 没有顾客坐标就原地不动，只维持上报
     statusText.value = '该订单没有收货坐标，已按当前位置循环上报';
@@ -187,7 +214,7 @@ function startSimulate() {
     }, 5000);
     return;
   }
-  statusText.value = '模拟骑行中…';
+  statusText.value = routeSource.value === 'amap' ? '高德骑行路线模拟中…' : '模拟骑行中（直线插值）…';
   timer = window.setInterval(() => {
     if (currentIndex >= routePoints.length) {
       stopSimulate();
