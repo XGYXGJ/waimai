@@ -174,7 +174,31 @@ public class AdminService {
                 .orderByDesc("created_at");
         long total = reviewMapper.selectCount(qw);
         List<Review> list = reviewMapper.selectList(qw.last("limit " + ((page - 1) * size) + "," + size));
-        return Map.of("total", total, "records", list);
+
+        // 关联查询店铺名
+        Set<Long> mids = new HashSet<>();
+        for (Review r : list) if (r.getMerchantId() != null) mids.add(r.getMerchantId());
+        Map<Long, String> nameMap = new HashMap<>();
+        if (!mids.isEmpty()) {
+            merchantMapper.selectBatchIds(mids).forEach(m -> nameMap.put(m.getId(), m.getShopName()));
+        }
+
+        List<Map<String, Object>> records = new ArrayList<>();
+        for (Review r : list) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id",           r.getId());
+            row.put("merchantId",   r.getMerchantId());
+            row.put("shopName",     nameMap.getOrDefault(r.getMerchantId(), "未知店铺"));
+            row.put("rating",       r.getRating());
+            row.put("content",      r.getContent());
+            row.put("images",       r.getImages());
+            row.put("sentiment",    r.getSentiment());
+            row.put("sentimentScore", r.getSentimentScore());
+            row.put("reply",        r.getReply());
+            row.put("createdAt",    r.getCreatedAt());
+            records.add(row);
+        }
+        return Map.of("total", total, "records", records);
     }
 
     public void deleteReview(Long id) {

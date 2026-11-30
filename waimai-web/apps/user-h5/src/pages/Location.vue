@@ -39,12 +39,12 @@
         <van-icon name="edit" size="14" />
         <span>位置信息</span>
       </h2>
-      <van-field v-model="addrKeyword" label="地址搜索" placeholder="输入地址自动定位，如：广东省阳江市江城区XX路" clearable>
+      <van-field v-model="addrKeyword" label="地址搜索" placeholder="" clearable>
         <template #button>
           <van-button size="small" type="primary" color="var(--wm-primary)" :loading="searching" @click="searchAddr">搜索</van-button>
         </template>
       </van-field>
-      <van-field v-model="form.name" label="位置名称" placeholder="如：广东省阳江市江城区XX路8号" />
+      <van-field v-model="form.name" label="位置名称" placeholder="" />
       <van-field v-model="form.lng" label="经度" type="number" placeholder="点击地图选点，或手动填写" />
       <van-field v-model="form.lat" label="纬度" type="number" placeholder="点击地图选点，或手动填写" />
     </section>

@@ -644,11 +644,18 @@ public class OrderService {
             r = redis.execute(STOCK_SCRIPT, List.of(key), String.valueOf(qty));
         }
         if (r != null && r == 0) {
-            // Redis 扣成功，同步扣 DB（允许 stock >= 0）
-            dishMapper.update(null,
+            // Redis 扣成功，CAS 同步扣 DB：WHERE stock >= qty 防止 Redis/DB 不一致时 DB 层超卖
+            int affected = dishMapper.update(null,
                 new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Dish>()
-                    .setSql("stock = GREATEST(0, stock - " + qty + ")")
-                    .eq("id", dishId));
+                    .setSql("stock = stock - " + qty)
+                    .eq("id", dishId)
+                    .ge("stock", qty));
+            if (affected == 0) {
+                // DB 库存已不足（Redis 与 DB 出现偏差），回补 Redis 并返回失败
+                redis.opsForValue().increment("dish:stock:" + dishId, qty);
+                log.warn("[Stock] DB stock insufficient after Redis deduct, dishId={}, qty={}", dishId, qty);
+                return -1;
+            }
         }
         return r == null ? -1 : r;
     }

@@ -19,6 +19,8 @@ export const apiReportLocation = (lng: number, lat: number, orderId?: number) =>
   post('/rider/location', null, { params: { lng, lat, orderId } });
 /** 订单详情：骑手端用它取顾客地址坐标（detail 接口已放行 RIDER 角色） */
 export const apiOrderDetail = (id: number) => get(`/order/${id}`);
+/** 骑行路线：后端接单时异步调高德规划，存入 Redis；取不到时前端降级直线插值 */
+export const apiGetDeliveryRoute = (orderId: number) => get(`/rider/order/${orderId}/route`);
 
 /* ---------- 订单三方会话（骑手侧） ---------- */
 

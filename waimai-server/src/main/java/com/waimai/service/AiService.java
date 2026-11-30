@@ -175,8 +175,12 @@ public class AiService {
 
     public Map<String, Object> dailyRecommend(Long userId, Double lng, Double lat) {
         // 缓存（非登录用户不缓存，确保无状态）
+        // 坐标精度保留 2 位（约 1km），避免 GPS 微小抖动造成缓存碎片
+        String lngKey = lng != null ? String.format("%.2f", lng) : "0";
+        String latKey = lat != null ? String.format("%.2f", lat) : "0";
         String cacheKey = userId != null
                 ? "ai:daily:" + userId + ":" + LocalDate.now() + ":" + timeSlot()
+                  + ":" + lngKey + ":" + latKey
                 : null;
         if (cacheKey != null) {
             String cached = redis.opsForValue().get(cacheKey);

@@ -1,6 +1,9 @@
 package com.waimai.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.waimai.client.AmapClient;
 import com.waimai.common.exception.BizException;
 import com.waimai.common.result.ResultCode;
 import com.waimai.common.util.GeoUtil;
@@ -15,6 +18,7 @@ import com.waimai.websocket.WaimaiWsHandler;
 import com.waimai.websocket.WsPusher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -27,6 +31,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -45,6 +50,9 @@ public class RiderService {
     private final TrackService trackService;
     private final OrderService orderService;
     private final WsPusher wsPusher;
+    private final AmapClient amapClient;
+    private final StringRedisTemplate redis;
+    private final ObjectMapper objectMapper;
 
     /** rider.work_status：0 休息 / 1 空闲 / 2 配送中 */
     public static final int WORK_REST = 0;
@@ -133,6 +141,56 @@ public class RiderService {
             }
         }
         announceLocation(userId, orderId);
+        // 异步规划骑行路线（商家→收货地址），结果缓存 Redis 供前端模拟骑行使用
+        final Orders orderForRoute = order;
+        final Long orderIdForRoute = orderId;
+        new Thread(() -> planRouteAsync(orderIdForRoute, orderForRoute)).start();
+    }
+
+    /** Redis key 格式：delivery:route:{orderId}，TTL 4 小时 */
+    public static final String ROUTE_KEY_PREFIX = "delivery:route:";
+
+    /**
+     * 异步调用高德骑行路径规划并将路线点存入 Redis。
+     * 由 grab() 通过虚拟线程调用，完全降级安全。
+     */
+    public void planRouteAsync(Long orderId, Orders order) {
+        if (order == null) return;
+        try {
+            // 商家坐标（起点）
+            Merchant merchant = merchantMapper.selectById(order.getMerchantId());
+            if (merchant == null || merchant.getLng() == null || merchant.getLat() == null) return;
+            // 收货地址坐标（终点）：从 addressSnapshot JSON 中取 lng/lat
+            double toLng, toLat;
+            String snap = order.getAddressSnapshot();
+            if (snap != null && !snap.isBlank()) {
+                JsonNode node = objectMapper.readTree(snap);
+                JsonNode lngNode = node.get("lng");
+                JsonNode latNode = node.get("lat");
+                if (lngNode != null && latNode != null && !lngNode.isNull() && !latNode.isNull()) {
+                    toLng = lngNode.asDouble();
+                    toLat = latNode.asDouble();
+                } else {
+                    // 快照无坐标，降级地理编码
+                    String detail = node.path("detail").asText("");
+                    if (detail.isBlank()) return;
+                    double[] dest = amapClient.geocode(detail);
+                    if (dest == null) return;
+                    toLng = dest[0]; toLat = dest[1];
+                }
+            } else {
+                return;
+            }
+            double fromLng = merchant.getLng().doubleValue();
+            double fromLat = merchant.getLat().doubleValue();
+            List<double[]> points = amapClient.bikingRoute(fromLng, fromLat, toLng, toLat);
+            if (points.isEmpty()) return;
+            String json = objectMapper.writeValueAsString(points);
+            redis.opsForValue().set(ROUTE_KEY_PREFIX + orderId, json, 4, TimeUnit.HOURS);
+            log.info("[Route] 路线规划成功 orderId={} points={}", orderId, points.size());
+        } catch (Exception e) {
+            log.warn("[Route] 路线规划失败 orderId={}: {}", orderId, e.getMessage());
+        }
     }
 
     /** 取餐：仍是配送中；归档一次轨迹并立即广播位置 */
@@ -355,5 +413,25 @@ public class RiderService {
 
     private static String nullToEmpty(String s) {
         return s == null ? "" : s;
+    }
+
+    /**
+     * 查询订单的骑行路线点（从 Redis 取，接单时异步写入）。
+     *
+     * @return {@code {points: [[lng,lat],...], source: "amap"}} 或
+     *         {@code {points: null, source: "none"}}（路线未就绪时降级，前端自行直线插值）
+     */
+    public Map<String, Object> getRoute(Long orderId) {
+        String json = redis.opsForValue().get(ROUTE_KEY_PREFIX + orderId);
+        if (json == null || json.isBlank()) {
+            return Map.of("points", null, "source", "none");
+        }
+        try {
+            Object points = objectMapper.readValue(json, List.class);
+            return Map.of("points", points, "source", "amap");
+        } catch (Exception e) {
+            log.warn("[Route] 路线 JSON 解析失败 orderId={}: {}", orderId, e.getMessage());
+            return Map.of("points", null, "source", "none");
+        }
     }
 }
