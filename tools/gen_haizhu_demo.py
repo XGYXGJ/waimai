@@ -196,7 +196,7 @@ def main():
                 delivery_radius_km, package_fee, open_status, audit_status)
                 VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'09:00-22:00',20.00,3.00,NULL,%s,1,1)""",
              (uid, uid, shop, cat, "020-8755" + tail, addr, lng, lat, notice, rating, sales, pkg))
-        if uid == 2008:  # 琶洲距中心较远，演示「商家自定义配送范围」
+        if uid in (2003, 2008):  # 太古仓/琶洲距中心 5~6km，超出平台默认 5km 半径 → 单独设大（演示「商家自定义配送范围」）
             exec("UPDATE merchant SET delivery_radius_km=7.00 WHERE id=%s", (uid,))
 
     # ---------- 2. 菜品分类 + 菜品 ----------
