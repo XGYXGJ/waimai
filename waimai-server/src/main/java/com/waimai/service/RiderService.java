@@ -423,15 +423,19 @@ public class RiderService {
      */
     public Map<String, Object> getRoute(Long orderId) {
         String json = redis.opsForValue().get(ROUTE_KEY_PREFIX + orderId);
+        // Map.of 不允许 null 值，路线未就绪时必须用 HashMap 构造
+        Map<String, Object> fallback = new java.util.HashMap<>();
+        fallback.put("points", null);
+        fallback.put("source", "none");
         if (json == null || json.isBlank()) {
-            return Map.of("points", null, "source", "none");
+            return fallback;
         }
         try {
             Object points = objectMapper.readValue(json, List.class);
             return Map.of("points", points, "source", "amap");
         } catch (Exception e) {
             log.warn("[Route] 路线 JSON 解析失败 orderId={}: {}", orderId, e.getMessage());
-            return Map.of("points", null, "source", "none");
+            return fallback;
         }
     }
 }
