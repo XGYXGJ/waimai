@@ -30,11 +30,12 @@
     </van-cell-group>
 
     <!-- 退出登录 -->
-    <section class="card">
+    <section class="logout-wrap">
       <van-button class="logout-btn" round block plain type="danger" @click="logout">退出登录</van-button>
     </section>
 
-    <van-popup v-model:show="showFav" position="bottom" class="fav-popup">
+    <van-popup v-model:show="showFav" position="bottom" round class="fav-popup">
+      <div class="sheet-handle"></div>
       <div class="popup-title">我的收藏</div>
       <van-cell v-for="f in favorites" :key="f.id" :title="f.shopName" @click="$router.push(`/merchant/${f.merchantId}`)" />
       <van-empty v-if="!favorites.length" description="暂无收藏" />
@@ -84,12 +85,13 @@ onMounted(async () => {
   padding-bottom: calc(50px + env(safe-area-inset-bottom));
 }
 
-/* ---------------- 通用卡片 ---------------- */
+/* ---------------- Apple Inset Grouped 卡片 ---------------- */
 .card {
-  margin: var(--wm-space-3);
-  padding: var(--wm-space-4);
+  margin: 12px;
+  padding: 14px 16px;
   background: var(--wm-bg-card);
-  border-radius: var(--wm-radius-lg);
+  border-radius: 18px;
+  border: 0.5px solid var(--wm-hairline);
   box-shadow: var(--wm-shadow-1);
 }
 
@@ -97,20 +99,22 @@ onMounted(async () => {
 .user-card {
   display: flex;
   align-items: center;
-  gap: var(--wm-space-4);
+  gap: 14px;
+  padding: 18px 16px;
 }
 
 .avatar {
   flex-shrink: 0;
-  width: 56px;
-  height: 56px;
+  width: 60px;
+  height: 60px;
   display: grid;
   place-items: center;
   border-radius: var(--wm-radius-full);
-  background: var(--wm-primary-50);
-  color: var(--wm-primary);
-  font-size: var(--wm-font-2xl);
-  font-weight: 600;
+  background: linear-gradient(145deg, #ff6961 0%, var(--wm-primary) 100%);
+  color: #fff;
+  font-size: 24px;
+  font-weight: 700;
+  box-shadow: var(--wm-shadow-primary);
 }
 
 .user-info {
@@ -164,24 +168,39 @@ onMounted(async () => {
   display: none;
 }
 
-.logout-btn {
-  min-height: var(--wm-tap-min);
-  font-size: var(--wm-font-lg);
-  font-weight: 600;
+.logout-wrap {
+  margin: 16px 12px 0;
 }
 
-/* ---------------- 收藏弹层 ---------------- */
+.logout-btn {
+  min-height: var(--wm-tap-min);
+  font-size: 15px;
+  font-weight: 600;
+  background: var(--wm-bg-card);
+  border-color: rgba(255, 59, 48, 0.25);
+}
+
+/* ---------------- 收藏 Apple Sheet ---------------- */
 .fav-popup {
-  max-height: 60%;
+  max-height: 62%;
+  padding-top: 8px;
   background: var(--wm-bg-card);
 }
 
+.sheet-handle {
+  width: 36px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(60, 60, 67, 0.22);
+  margin: 0 auto 4px;
+}
+
 .popup-title {
-  padding: var(--wm-space-4);
+  padding: 10px 16px 12px;
   text-align: center;
-  font-size: var(--wm-font-lg);
+  font-size: 16px;
   font-weight: 600;
   color: var(--wm-text-1);
-  border-bottom: 1px solid var(--wm-border);
+  border-bottom: 0.5px solid var(--wm-hairline);
 }
 </style>

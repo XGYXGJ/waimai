@@ -1,187 +1,336 @@
 <template>
   <div class="home">
-    <!-- 顶部：定位 + 搜索 -->
-    <header class="hero">
-      <div class="hero-row">
-        <button class="loc-btn" type="button" @click="goLocation">
-          <van-icon name="location-o" size="16" />
+    <!-- 顶部 Apple 毛玻璃导航头：定位胶囊 + iOS 搜索框 -->
+    <header class="apple-nav">
+      <div class="nav-top">
+        <button class="loc-pill pressable" type="button" @click="goLocation">
+          <van-icon name="location" size="15" class="loc-pin" />
           <span class="loc-text">{{ locationText }}</span>
-          <van-icon name="arrow" size="12" class="loc-arrow" />
+          <van-icon name="arrow-down" size="11" class="loc-caret" />
         </button>
-        <div class="loc-tools">
-          <button class="tool-btn" type="button" @click.stop="refreshLocation">
+        <div class="nav-actions">
+          <button class="icon-btn pressable" type="button" aria-label="刷新定位" @click.stop="refreshLocation">
             <van-icon name="replay" size="15" />
-            <span>刷新</span>
           </button>
-          <button class="tool-btn" type="button" @click.stop="goLocation">
+          <button class="icon-btn pressable" type="button" aria-label="手动设置位置" @click.stop="goLocation">
             <van-icon name="edit" size="15" />
-            <span>设置</span>
           </button>
         </div>
       </div>
-      <div class="hero-search">
-        <van-search
-          v-model="keyword"
-          placeholder="搜索商家、菜品"
-          shape="round"
-          background="transparent"
-          @search="goSearch"
-        />
+
+      <div class="search-wrap">
+        <div class="ios-search">
+          <van-icon name="search" size="15" class="search-icon" />
+          <input
+            v-model="keyword"
+            class="search-input"
+            type="search"
+            placeholder="搜索附近商家、招牌菜品"
+            @keyup.enter="goSearch"
+          />
+          <button v-if="keyword" class="search-clear" type="button" @click="keyword = ''">
+            <van-icon name="clear" size="14" />
+          </button>
+          <button class="search-go pressable" type="button" @click="goSearch">搜索</button>
+        </div>
       </div>
     </header>
 
-    <!-- 分类：横向滚动圆形入口 -->
-    <nav class="cats" v-if="categories.length" aria-label="商家分类">
+    <!-- 分类入口：Apple Squircle 柔色图标行 -->
+    <nav class="cats no-scrollbar" v-if="categories.length" aria-label="商家分类">
       <button
-        v-for="c in categories"
+        class="cat-item pressable"
+        :class="{ active: categoryId === undefined }"
+        type="button"
+        @click="filterCategory(undefined)"
+      >
+        <span class="cat-squircle cat-squircle--all">
+          <van-icon name="apps-o" size="20" />
+        </span>
+        <span class="cat-label">全部</span>
+      </button>
+      <button
+        v-for="(c, idx) in categories"
         :key="c.id"
-        class="cat"
-        :class="{ 'cat--on': categoryId === c.id }"
+        class="cat-item pressable"
+        :class="{ active: categoryId === c.id }"
         type="button"
         @click="filterCategory(c.id)"
       >
-        <span class="cat-icon">
+        <span class="cat-squircle" :class="`cat-tone--${idx % 5}`">
           <van-icon :name="c.icon || 'shop-o'" size="20" />
         </span>
-        <span class="cat-name">{{ c.name }}</span>
+        <span class="cat-label">{{ c.name }}</span>
       </button>
     </nav>
 
-    <!-- 本周星选（竞价大厅展示位，价高者得） -->
-    <section class="section" v-if="winners.length">
-      <div class="section-head">
-        <h2 class="section-title">本周星选</h2>
-        <span class="section-sub">商家竞价上榜</span>
-      </div>
-      <div class="rec-scroll">
-        <article
-          class="star-card"
-          v-for="w in winners"
-          :key="w.merchantId"
-          @click="goMerchant(w.merchantId)"
-        >
-          <span class="star-badge" :class="`star-badge--${w.rank}`">TOP {{ w.rank }}</span>
-          <h3 class="star-name">{{ w.shopName }}</h3>
-          <div class="star-meta">
-            <span class="star-score">{{ w.rating || 4.5 }}</span>
-            <span class="star-dot">·</span>
-            <span>月售 {{ w.monthlySales || 0 }}</span>
+    <main class="feed">
+      <!-- 卡片 1：仿参考图「爆品团 / AI 每日精选」双层大卡片 -->
+      <section class="feed-card promo-card" v-if="recommends.length || recLoading">
+        <div class="card-head">
+          <div class="brand-tile brand-tile--promo">
+            <div class="brand-tile-top">
+              <span class="brand-tile-word">AI 精选</span>
+            </div>
+            <div class="brand-tile-foot">超值外卖</div>
           </div>
-        </article>
-      </div>
-    </section>
 
-    <!-- AI 每日推荐 -->
-    <section class="section" v-if="recommends.length || recLoading">
-      <div class="section-head">
-        <h2 class="section-title">
-          <span class="ai-dot"></span>AI 每日推荐
-        </h2>
-        <span class="section-sub">{{ recDegraded ? '热门推荐' : '为你精选' }}</span>
-      </div>
-      <!-- 骨架屏 -->
-      <div class="rec-scroll" v-if="recLoading">
-        <div class="rec-card rec-skeleton" v-for="i in 4" :key="i">
-          <van-skeleton :row="3" :row-width="['60%','100%','80%']" />
+          <div class="head-meta">
+            <h2 class="head-title">免凑单挑好味，AI 严选一口价！</h2>
+            <div class="head-subrow">
+              <span class="meta-text">月售热榜 · 1份可送 · <em class="meta-accent">智能匹配</em></span>
+              <span class="meta-eta">最快25分钟送达</span>
+            </div>
+            <div class="pill-row">
+              <span class="amber-pill"><van-icon name="good-job" size="11" /> 同品质好价</span>
+              <span class="amber-pill">{{ recDegraded ? '全城热销榜' : 'AI 口味严选' }}</span>
+            </div>
+            <div class="outline-row">
+              <span class="red-outline-tag">领券加倍省</span>
+              <span class="red-outline-tag">口碑高分</span>
+              <span class="red-outline-tag">极速配送</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 骨架屏 -->
+        <div class="shelf no-scrollbar" v-if="recLoading">
+          <div class="dish-tile skeleton-tile" v-for="i in 4" :key="i">
+            <van-skeleton :row="3" :row-width="['100%','80%','55%']" />
+          </div>
+        </div>
+
+        <!-- 底部横向货架：左侧「官方补贴 / 领券」竖卡 + AI 推荐菜品横向滑条 -->
+        <div class="shelf no-scrollbar" v-else>
+          <article class="promo-pillar pressable" @click="$router.push('/coupon-hall')">
+            <div class="promo-pillar-body">
+              <span class="promo-pillar-big">领券<br />补贴</span>
+            </div>
+            <div class="promo-pillar-foot">爆品好货</div>
+          </article>
+
+          <article
+            class="dish-tile pressable"
+            v-for="r in recommends"
+            :key="r.dishId"
+            @click="clickRecommend(r)"
+          >
+            <div class="dish-thumb" :style="thumbStyle(r.image, r.dishId)">
+              <span v-if="!r.image" class="thumb-initial">{{ (r.dishName || '菜')[0] }}</span>
+              <span class="thumb-badge" :class="`badge--${(r.source || 'hot').toLowerCase()}`">
+                {{ sourceLabel(r.source) }}
+              </span>
+              <span class="thumb-caption">{{ r.reason || r.merchantName || '近期热门' }}</span>
+            </div>
+            <h3 class="dish-name">{{ r.dishName }}</h3>
+            <div class="dish-price-row">
+              <div class="dish-price-group">
+                <span class="price dish-price">{{ formatPrice(r.price) }}</span>
+                <span class="price-note">一口价</span>
+              </div>
+              <button
+                class="quick-add pressable"
+                type="button"
+                aria-label="加入购物车"
+                @click.stop="quickAdd(r.dishId, r.dishName)"
+              >
+                <van-icon name="plus" size="12" />
+              </button>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- 本周星选（竞价大厅展示位：精致 Apple 紧凑条） -->
+      <section class="star-strip" v-if="winners.length">
+        <div class="strip-head">
+          <span class="strip-title">
+            <van-icon name="medal" size="14" class="strip-icon" />
+            本周星选
+          </span>
+          <span class="strip-sub">竞价优选门店</span>
+        </div>
+        <div class="star-row no-scrollbar">
+          <article
+            class="star-pill pressable"
+            v-for="w in winners"
+            :key="w.merchantId"
+            @click="goMerchant(w.merchantId)"
+          >
+            <span class="star-rank" :class="`rank-${w.rank}`">TOP {{ w.rank }}</span>
+            <div class="star-info">
+              <div class="star-name">{{ w.shopName }}</div>
+              <div class="star-meta">{{ w.rating || 4.8 }}分 · 月售{{ w.monthlySales || 0 }}</div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- 筛选与排序分段条（Apple Segmented 风格） -->
+      <div class="sort-bar">
+        <h2 class="sort-heading">附近好店</h2>
+        <div class="segmented">
+          <button
+            v-for="opt in sortItems"
+            :key="opt.key"
+            type="button"
+            class="seg-btn"
+            :class="{ active: sortType === opt.key }"
+            @click="selectSort(opt.key)"
+          >{{ opt.label }}</button>
         </div>
       </div>
-      <div class="rec-scroll" v-else>
+
+      <!-- 骨架屏 -->
+      <div v-if="loading" class="feed-card">
+        <van-skeleton title avatar :row="4" />
+      </div>
+
+      <!-- 卡片 2：仿参考图「尊宝比萨」商家双层信息流卡片（含真实菜品横向加购） -->
+      <div class="merchant-grid" v-else>
         <article
-          class="rec-card"
-          v-for="r in recommends"
-          :key="r.dishId"
-          @click="clickRecommend(r)"
+          class="feed-card merchant-card"
+          v-for="m in merchants"
+          :key="m.id"
+          @click="goMerchant(m.id)"
         >
-          <div class="rec-img" :style="r.image ? `background-image:url(${r.image})` : ''">
-            <span class="rec-source-badge" :class="`rec-source--${r.source?.toLowerCase()}`">
-              {{ sourceLabel(r.source) }}
-            </span>
+          <!-- 上半部：商家头像 + 完整经营/评价/优惠标签 -->
+          <div class="card-head">
+            <div class="merchant-avatar" :style="thumbStyle(m.logo || m.cover, m.id)">
+              <span v-if="!m.logo && !m.cover" class="avatar-letter">{{ (m.shopName || '店')[0] }}</span>
+              <span class="corner-flag" :class="m.isAd ? 'corner-flag--ad' : 'corner-flag--brand'">
+                {{ m.isAd ? '广告' : (isWinner(m.id) ? '星选' : '品牌') }}
+              </span>
+            </div>
+
+            <div class="head-meta">
+              <div class="merchant-title-row">
+                <span class="promo-tag" :class="m.isAd ? 'promo-tag--ad' : ''">
+                  {{ m.isAd ? '精选推广' : '好味好价' }}
+                </span>
+                <h3 class="head-title merchant-name">{{ m.shopName }}</h3>
+                <span class="delivery-chip">平台专送</span>
+              </div>
+
+              <div class="head-subrow">
+                <span class="meta-text">
+                  月售{{ salesText(m.monthlySales) }} · 起送¥{{ trimMoney(m.minOrderAmount) }} · 配送约¥{{ trimMoney(m.deliveryFee) }}
+                </span>
+                <span class="meta-eta">
+                  {{ m.etaMinutes || 28 }}分钟<template v-if="m.distanceKm"> · {{ m.distanceKm }}km</template>
+                </span>
+              </div>
+
+              <div class="pill-row">
+                <span class="rating-score">{{ Number(m.rating || 4.6).toFixed(1) }}分</span>
+                <span class="amber-pill">
+                  <van-icon name="good-job" size="11" />
+                  {{ ratingBadge(m.rating) }}
+                </span>
+                <span class="amber-pill" v-if="m.deliveryRadiusKm">
+                  配送范围 {{ m.deliveryRadiusKm }}km
+                </span>
+              </div>
+
+              <div class="outline-row">
+                <span class="mint-tag">堂食严选</span>
+                <span class="gray-tag" v-if="m.categoryName">{{ m.categoryName }}</span>
+                <span
+                  class="red-outline-tag coupon-tag"
+                  v-for="c in (m.coupons || []).slice(0, 2)"
+                  :key="c.id"
+                >
+                  <van-icon name="coupon-o" size="11" />
+                  {{ couponShortText(c) }}
+                </span>
+              </div>
+            </div>
           </div>
-          <div class="rec-info">
-            <h3 class="rec-name">{{ r.dishName }}</h3>
-            <p class="rec-reason">{{ r.reason }}</p>
-            <div class="rec-foot">
-              <span class="price">¥{{ r.price }}</span>
-              <span class="rec-merchant">{{ r.merchantName }}</span>
+
+          <!-- 下半部：横向菜品预览货架（带店铺红包竖卡 + 真实菜品一键 + 加购） -->
+          <div class="shelf no-scrollbar" v-if="m.previewDishes && m.previewDishes.length">
+            <!-- 若商家有生效优惠券，左侧渲染仿「超级吃货卡」暖金红包竖卡 -->
+            <div
+              class="coupon-pillar pressable"
+              v-if="m.coupons && m.coupons.length"
+              @click.stop="goMerchant(m.id)"
+            >
+              <span class="coupon-pillar-top">
+                <van-icon name="diamond" size="10" /> 店铺红包
+              </span>
+              <div class="coupon-pillar-val">
+                <span class="coupon-yuan">¥</span>{{ trimMoney(m.coupons[0].discountAmount || 5) }}
+              </div>
+              <div class="coupon-pillar-desc">
+                满{{ trimMoney(m.coupons[0].thresholdAmount || 20) }}可用
+              </div>
+              <div class="coupon-pillar-btn">进店领券 ›</div>
+            </div>
+
+            <div
+              class="dish-tile pressable"
+              v-for="dish in m.previewDishes"
+              :key="dish.id"
+              @click.stop="goMerchant(m.id)"
+            >
+              <div class="dish-thumb" :style="thumbStyle(dish.image, dish.id)">
+                <span v-if="!dish.image" class="thumb-initial">{{ (dish.name || '菜')[0] }}</span>
+                <span class="thumb-badge" :class="dish.isRecommend === 1 ? 'badge--sign' : 'badge--hot'">
+                  {{ dish.isRecommend === 1 ? '招牌' : '热销' }}
+                </span>
+                <span class="thumb-caption">{{ dishSubtitle(dish) }}</span>
+              </div>
+              <h4 class="dish-name">{{ dish.name }}</h4>
+              <div class="dish-price-row">
+                <span class="price dish-price">{{ formatPrice(dish.price) }}</span>
+                <button
+                  class="quick-add pressable"
+                  type="button"
+                  aria-label="加入购物车"
+                  @click.stop="quickAdd(dish.id, dish.name)"
+                >
+                  <van-icon name="plus" size="12" />
+                </button>
+              </div>
             </div>
           </div>
         </article>
       </div>
-    </section>
 
-    <!-- 附近商家 -->
-    <section class="section">
-      <div class="section-head">
-        <h2 class="section-title">附近商家</h2>
-        <button class="sort-btn" type="button" @click="cycleSort">
-          {{ sortLabel }}
-          <van-icon name="arrow-down" size="10" />
-        </button>
-      </div>
+      <van-empty v-if="!loading && !merchants.length" :description="emptyDesc" />
+    </main>
 
-      <van-skeleton v-if="loading" :row="3" />
-      <div class="m-list" v-else>
-        <article class="m-card" v-for="m in merchants" :key="m.id" @click="goMerchant(m.id)">
-          <div class="m-logo" aria-hidden="true">{{ (m.shopName || '商')[0] }}</div>
-          <div class="m-body">
-            <div class="m-top">
-              <h3 class="m-name">{{ m.shopName }}</h3>
-              <span v-if="m.isAd" class="m-ad">广告</span>
-            </div>
-            <div class="m-rate">
-              <span class="m-score">{{ m.rating || 4.5 }}</span>
-              <van-icon name="star" size="11" class="m-star" />
-              <span class="m-dot">·</span>
-              <span>月售 {{ m.monthlySales || 0 }}</span>
-            </div>
-            <div class="m-ship">
-              <span>起送 ¥{{ money(m.minOrderAmount) }}</span>
-              <span class="m-dot">·</span>
-              <span>配送 ¥{{ money(m.deliveryFee) }}</span>
-              <template v-if="m.distanceKm">
-                <span class="m-dot">·</span>
-                <span>{{ m.distanceKm }} km</span>
-              </template>
-            </div>
-            <div class="m-range" v-if="m.deliveryRadiusKm">
-              配送范围 {{ m.deliveryRadiusKm }} km
-            </div>
-          </div>
-        </article>
-        <van-empty v-if="!merchants.length" :description="emptyDesc" />
-      </div>
-    </section>
-
-    <!-- 购物车悬浮入口：不用进商家详情页也能直接去结算 -->
-    <button class="cart-fab" type="button" aria-label="去购物车结算" @click="goCart">
-      <van-badge :content="cartBadge" :show-zero="false" :offset="[-2, 2]">
-        <van-icon name="shopping-cart-o" size="24" />
+    <!-- Apple 毛玻璃悬浮购物车胶囊 -->
+    <button class="cart-pill pressable" type="button" aria-label="去购物车结算" @click="goCart">
+      <van-badge :content="cartBadge" :show-zero="false" :offset="[-1, 2]">
+        <van-icon name="shopping-cart" size="20" />
       </van-badge>
-      <span class="fab-text">购物车</span>
+      <span class="cart-pill-text">购物车</span>
     </button>
 
-    <!-- 口味偏好问卷（冷启动：新用户首次使用时弹出） -->
-    <van-popup v-model:show="showPreference" position="bottom" round :style="{ maxHeight: '70vh' }">
-      <div class="pref-panel">
-        <h3 class="pref-title">告诉我你的口味偏好 🍜</h3>
-        <p class="pref-sub">选好之后，AI 会为你推荐更匹配的菜品</p>
+    <!-- 口味偏好问卷 Sheet（Apple Bottom Sheet 样式） -->
+    <van-popup v-model:show="showPreference" position="bottom" round :style="{ maxHeight: '72vh' }">
+      <div class="pref-sheet">
+        <div class="sheet-handle"></div>
+        <h3 class="pref-title">选择你偏好的口味</h3>
+        <p class="pref-sub">AI 将结合你的偏好实时调整首页推荐排序</p>
         <div class="pref-tags">
           <button
             v-for="tag in prefOptions"
             :key="tag"
-            class="pref-tag"
-            :class="{ 'pref-tag--on': selectedPref.has(tag) }"
+            class="pref-tag pressable"
+            :class="{ active: selectedPref.has(tag) }"
             type="button"
             @click="togglePref(tag)"
           >{{ tag }}</button>
         </div>
         <van-button
-          block type="primary" round class="pref-confirm"
+          block type="primary" color="var(--wm-primary)" round class="pref-confirm"
           :disabled="selectedPref.size === 0"
           @click="submitPreference"
-        >确认，开始推荐</van-button>
+        >完成设置</van-button>
         <van-button block plain round class="pref-skip" @click="showPreference = false">
-          跳过
+          暂不设置
         </van-button>
       </div>
     </van-popup>
@@ -192,86 +341,33 @@
 import { ref, onMounted, computed } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast } from 'vant';
-import { apiHome, apiMerchantList, apiDailyRecommend, apiHallWinners, apiSaveSearch, apiCartList } from '@/api';
+import {
+  apiHome,
+  apiMerchantList,
+  apiDailyRecommend,
+  apiRecommendPreference,
+  apiRecommendFeedback,
+  apiHallWinners,
+  apiSaveSearch,
+  apiCartList,
+  apiCartAdd,
+} from '@/api';
 import { getSavedLocation, setSavedLocation, locationLabel } from '@waimai/shared';
-import type { Merchant, RecommendItem } from '@waimai/shared';
+import type { RecommendItem } from '@waimai/shared';
 
 const router = useRouter();
 const keyword = ref('');
 
-/** 购物车件数：首页悬浮入口的角标 */
 const cartCount = ref(0);
 const cartBadge = computed(() => (cartCount.value > 99 ? '99+' : String(cartCount.value)));
 
-// 推荐状态
 const recLoading = ref(true);
 const recDegraded = ref(false);
 
-// 冷启动口味问卷
 const showPreference = ref(false);
 const selectedPref = ref(new Set<string>());
 const prefOptions = ['辣', '不辣', '川菜', '粤菜', '快餐', '甜品', '烧烤', '火锅', '面食', '日料', '健康轻食', '夜宵'];
 
-function togglePref(tag: string) {
-  if (selectedPref.value.has(tag)) selectedPref.value.delete(tag);
-  else selectedPref.value.add(tag);
-  // 触发响应式更新
-  selectedPref.value = new Set(selectedPref.value);
-}
-
-async function submitPreference() {
-  try {
-    const tags = [...selectedPref.value];
-    await (await import('@/api')).default?.initPreference?.(tags) ?? fetch('/api/recommend/preference', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
-      body: JSON.stringify({ tags }),
-    });
-    localStorage.setItem('wm_pref_done', '1');
-    showPreference.value = false;
-    // 重新拉推荐（画像已初始化）
-    await loadRecommend();
-  } catch {
-    showPreference.value = false;
-  }
-}
-
-/** 推荐来源标签文案 */
-function sourceLabel(source: string): string {
-  const map: Record<string, string> = {
-    USERCF: '猜你喜欢', ITEMCF: '常一起点', TAG: '口味匹配',
-    HOT: '近期热门', GEO: '附近热销',
-  };
-  return map[source] || 'AI 推荐';
-}
-
-async function loadCartCount() {
-  try {
-    const data: any = await apiCartList();
-    const records: any[] = data?.records || [];
-    cartCount.value = records.reduce((sum, r) => sum + Number(r.quantity || 0), 0);
-  } catch {
-    // 拿不到就当作 0，不打扰用户
-    cartCount.value = 0;
-  }
-}
-
-function goCart() {
-  router.push('/cart');
-}
-
-function money(v: any) {
-  return Number(v || 0).toFixed(2);
-}
-
-/** 空列表提示：有定位时大概率是「附近商家都不在这个位置的服务范围内」 */
-const emptyDesc = computed(() =>
-  lng.value && lat.value
-    ? '当前位置附近没有可配送的商家，可点上方「刷新定位」或「手动设置」换个位置'
-    : '暂无商家'
-);
-
-// 默认位置 = 上次刷新的位置（缓存于 localStorage）；无缓存时首次进入才自动定位一次
 const cachedLocation = getSavedLocation();
 const lng = ref<number | undefined>(cachedLocation?.lng);
 const lat = ref<number | undefined>(cachedLocation?.lat);
@@ -280,18 +376,140 @@ const locationText = ref(cachedLocation ? locationLabel(cachedLocation) : '定�
 const categories = ref<any[]>([]);
 const recommends = ref<RecommendItem[]>([]);
 const winners = ref<any[]>([]);
-const merchants = ref<Merchant[]>([]);
+const merchants = ref<any[]>([]);
 const loading = ref(true);
 const sortType = ref('综合');
 const categoryId = ref<number | undefined>();
 
-const sortOptions = ['综合', 'rating', 'sales', 'distance'];
-const sortLabels: Record<string, string> = { 综合: '综合排序', rating: '评分优先', sales: '销量优先', distance: '距离优先' };
-const sortLabel = computed(() => sortLabels[sortType.value] || '综合排序');
+const sortItems = [
+  { key: '综合', label: '综合' },
+  { key: 'sales', label: '销量' },
+  { key: 'rating', label: '口碑' },
+  { key: 'distance', label: '距离' },
+];
 
-function cycleSort() {
-  const i = sortOptions.indexOf(sortType.value);
-  sortType.value = sortOptions[(i + 1) % sortOptions.length];
+const emptyDesc = computed(() =>
+  lng.value && lat.value
+    ? '当前位置附近没有可配送商家，可点击右上角刷新或切换定位'
+    : '暂无商家'
+);
+
+const FALLBACK_GRADIENTS = [
+  'linear-gradient(135deg, #fff1eb 0%, #ffd8c2 100%)',
+  'linear-gradient(135deg, #fff5e1 0%, #ffe0a3 100%)',
+  'linear-gradient(135deg, #f0f7ff 0%, #d2e7ff 100%)',
+  'linear-gradient(135deg, #eefaf2 0%, #c8efd5 100%)',
+  'linear-gradient(135deg, #fdf0f6 0%, #fad4e6 100%)',
+];
+
+function thumbStyle(img?: string, seed = 0) {
+  if (img) {
+    return { backgroundImage: `url(${img})`, backgroundSize: 'cover', backgroundPosition: 'center' };
+  }
+  return { background: FALLBACK_GRADIENTS[Math.abs(Number(seed || 0)) % FALLBACK_GRADIENTS.length] };
+}
+
+function isWinner(merchantId: number) {
+  return winners.value.some((w) => Number(w.merchantId) === Number(merchantId));
+}
+
+function salesText(sales?: number) {
+  const n = Number(sales || 0);
+  if (n >= 1000) return `${Math.floor(n / 100) * 100}+`;
+  return String(n);
+}
+
+function trimMoney(v: any) {
+  const num = Number(v || 0);
+  return Number.isInteger(num) ? String(num) : num.toFixed(1);
+}
+
+function formatPrice(v: any) {
+  const num = Number(v || 0);
+  return Number.isInteger(num) ? String(num) : num.toFixed(1);
+}
+
+function ratingBadge(rating?: number) {
+  const r = Number(rating || 4.6);
+  if (r >= 4.8) return '近期百人好评';
+  if (r >= 4.5) return '食客口碑优选';
+  return '品质稳定好店';
+}
+
+function couponShortText(c: any) {
+  if (c.type === 'DISCOUNT' && c.discountRate) {
+    return `${(Number(c.discountRate) * 10).toFixed(1)}折券`;
+  }
+  if (c.discountAmount) {
+    return `满${trimMoney(c.thresholdAmount)}减${trimMoney(c.discountAmount)}`;
+  }
+  return c.name || '店铺红包';
+}
+
+function dishSubtitle(dish: any) {
+  if (dish.tags) {
+    const first = String(dish.tags).split(/[,，]/)[0]?.trim();
+    if (first) return first;
+  }
+  return `月售 ${dish.monthlySales || 0}`;
+}
+
+function sourceLabel(source?: string): string {
+  const map: Record<string, string> = {
+    USERCF: '猜你喜欢',
+    ITEMCF: '常一起点',
+    TAG: '口味匹配',
+    HOT: '热销',
+    GEO: '附近热卖',
+  };
+  return map[source || ''] || '推荐';
+}
+
+function togglePref(tag: string) {
+  if (selectedPref.value.has(tag)) selectedPref.value.delete(tag);
+  else selectedPref.value.add(tag);
+  selectedPref.value = new Set(selectedPref.value);
+}
+
+async function submitPreference() {
+  try {
+    const tags = [...selectedPref.value];
+    await apiRecommendPreference(tags);
+    localStorage.setItem('wm_pref_done', '1');
+    showPreference.value = false;
+    await loadRecommend();
+  } catch {
+    showPreference.value = false;
+  }
+}
+
+async function loadCartCount() {
+  try {
+    const data: any = await apiCartList();
+    const records: any[] = data?.records || [];
+    cartCount.value = records.reduce((sum, r) => sum + Number(r.quantity || 0), 0);
+  } catch {
+    cartCount.value = 0;
+  }
+}
+
+async function quickAdd(dishId: number, dishName?: string) {
+  try {
+    await apiCartAdd(dishId, 1);
+    cartCount.value += 1;
+    showToast({ message: `已加购「${dishName || '菜品'}」`, position: 'bottom' });
+  } catch (e: any) {
+    showToast(e?.message || '加购失败，请进店查看');
+  }
+}
+
+function goCart() {
+  router.push('/cart');
+}
+
+function selectSort(key: string) {
+  if (sortType.value === key) return;
+  sortType.value = key;
   loadMerchants();
 }
 
@@ -302,7 +520,7 @@ function goSearch() {
   }
 }
 
-function filterCategory(id: number) {
+function filterCategory(id?: number) {
   categoryId.value = id;
   loadMerchants();
 }
@@ -330,7 +548,12 @@ async function loadHome() {
 async function loadMerchants() {
   loading.value = true;
   try {
-    const data: any = await apiMerchantList({ lng: lng.value, lat: lat.value, categoryId: categoryId.value, sort: sortType.value });
+    const data: any = await apiMerchantList({
+      lng: lng.value,
+      lat: lat.value,
+      categoryId: categoryId.value,
+      sort: sortType.value,
+    });
     merchants.value = data.records || [];
   } catch (e: any) {
     showToast(e.message);
@@ -352,20 +575,13 @@ async function loadRecommend() {
   }
 }
 
-/** 点击推荐菜品：埋点上报后跳转商家页 */
 function clickRecommend(r: any) {
-  // 异步上报，不阻塞跳转
   if (r.logId) {
-    fetch('/api/recommend/feedback', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
-      body: JSON.stringify({ logId: r.logId, action: 'click' }),
-    }).catch(() => {});
+    apiRecommendFeedback(r.logId, 'click').catch(() => {});
   }
   goMerchant(r.merchantId);
 }
 
-/** 本周星选：竞价大厅 Top3，失败/为空时整块隐藏 */
 async function loadWinners() {
   try {
     const data: any = await apiHallWinners();
@@ -378,683 +594,948 @@ async function loadWinners() {
 function locate(manual = false) {
   if (!navigator.geolocation) {
     locationText.value = locationLabel(getSavedLocation());
-    if (manual) showToast('当前浏览器不支持定位，请使用「手动设置」');
+    if (manual) showToast('当前浏览器不支持定位，请手动设置');
     return;
   }
-  if (manual) showToast('正在重新定位...');
+  if (manual) showToast('正在刷新定位...');
   navigator.geolocation.getCurrentPosition(
     (pos) => {
       lng.value = pos.coords.longitude;
       lat.value = pos.coords.latitude;
-      // 定位成功即把当前位置存为「默认位置」，下次进入直接复用
       const saved = setSavedLocation({ lng: lng.value!, lat: lat.value! });
       locationText.value = locationLabel(saved);
-      if (manual) showToast('定位已刷新');
+      if (manual) showToast('定位已更新');
       loadHome();
       loadRecommend();
       loadWinners();
-      loadMerchants();
     },
     () => {
-      // 定位失败：沿用上次保存的位置（若有），否则退回默认位置
       const saved = getSavedLocation();
-      locationText.value = locationLabel(saved);
-      if (manual) showToast(saved ? '定位失败，继续使用上次位置' : '定位失败，请使用「手动设置」');
+      locationText.value = saved ? locationLabel(saved) : '未定位（点击设置）';
+      if (manual) showToast('定位失败，可点右上角手动设置');
+      if (!saved) {
+        loadHome();
+        loadRecommend();
+      }
     },
-    { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
+    { timeout: 5000 }
   );
 }
 
-/** 首页「刷新定位」按钮：重新获取浏览器当前位置并刷新数据 */
 function refreshLocation() {
   locate(true);
 }
 
 onMounted(() => {
-  // 购物车角标每次进首页都重新拉一次（从商家页/购物车返回时会重新挂载）
   loadCartCount();
+  loadWinners();
   if (cachedLocation) {
     loadHome();
     loadRecommend();
-    loadWinners();
   } else {
-    locate();
+    locate(false);
   }
-  // 新用户首次进入：检查是否需要展示口味问卷
-  const isLoggedIn = !!localStorage.getItem('token');
-  const prefDone = localStorage.getItem('wm_pref_done');
-  if (isLoggedIn && !prefDone) {
-    // 延迟 1.5s 弹出，不打断首屏加载体验
-    setTimeout(() => { showPreference.value = true; }, 1500);
+  if (!localStorage.getItem('wm_pref_done')) {
+    setTimeout(() => {
+      if (!localStorage.getItem('wm_pref_done') && recommends.value.length > 0) {
+        showPreference.value = true;
+      }
+    }, 1500);
   }
 });
 </script>
 
 <style scoped>
 .home {
+  min-height: 100vh;
+  padding-bottom: calc(82px + env(safe-area-inset-bottom));
   background: var(--wm-bg-page);
-  padding-bottom: var(--wm-space-6);
 }
 
-/* ---------------- 顶部 hero ---------------- */
-.hero {
-  background: linear-gradient(
-    160deg,
-    var(--wm-primary-light) 0%,
-    var(--wm-primary) 58%,
-    var(--wm-primary-dark) 100%
-  );
-  padding: var(--wm-space-4) var(--wm-space-4) var(--wm-space-6);
-  border-radius: 0 0 var(--wm-radius-xl) var(--wm-radius-xl);
+/* ==================== Apple 毛玻璃顶部导航 ==================== */
+.apple-nav {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  padding: 10px 14px 10px;
+  background: var(--wm-material-bg);
+  backdrop-filter: var(--wm-material-blur);
+  -webkit-backdrop-filter: var(--wm-material-blur);
+  border-bottom: 0.5px solid var(--wm-hairline);
 }
 
-.hero-row {
+.nav-top {
   display: flex;
   align-items: center;
-  gap: var(--wm-space-2);
+  justify-content: space-between;
+  gap: 8px;
 }
 
-.loc-btn {
-  flex: 1;
-  min-width: 0;
+.loc-pill {
   display: inline-flex;
   align-items: center;
-  gap: var(--wm-space-2);
-  min-height: var(--wm-tap-min);
-  padding: 0 var(--wm-space-3);
-  border: 0;
+  gap: 5px;
+  min-width: 0;
+  max-width: 72%;
+  padding: 6px 10px 6px 8px;
+  border: none;
   border-radius: var(--wm-radius-full);
-  background: rgba(255, 255, 255, 0.2);
-  color: #fff;
-  font-size: var(--wm-font-md);
+  background: var(--wm-bg-fill);
+  color: var(--wm-text-1);
   cursor: pointer;
+}
+
+.loc-pin {
+  color: var(--wm-primary);
+  flex-shrink: 0;
 }
 
 .loc-text {
-  flex: 1;
-  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-align: left;
 }
 
-.loc-arrow {
-  flex-shrink: 0;
-  opacity: 0.8;
-}
-
-.loc-tools {
-  display: inline-flex;
-  gap: var(--wm-space-1);
+.loc-caret {
+  color: var(--wm-text-3);
   flex-shrink: 0;
 }
 
-.tool-btn {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  min-width: var(--wm-tap-min);
-  min-height: var(--wm-tap-min);
-  border: 0;
-  border-radius: var(--wm-radius-md);
-  background: transparent;
-  color: #fff;
-  font-size: var(--wm-font-xs);
-  cursor: pointer;
-}
-
-.tool-btn:active {
-  background: rgba(255, 255, 255, 0.2);
-}
-
-.hero-search {
-  margin-top: var(--wm-space-3);
-}
-
-.hero-search :deep(.van-search) {
-  padding: 0;
-}
-
-.hero-search :deep(.van-search__content) {
-  background: #fff;
-  box-shadow: var(--wm-shadow-1);
-}
-
-/* ---------------- 分类 ---------------- */
-.cats {
+.nav-actions {
   display: flex;
-  gap: var(--wm-space-2);
-  overflow-x: auto;
-  margin: calc(-1 * var(--wm-space-5)) var(--wm-space-3) 0;
-  padding: var(--wm-space-3) var(--wm-space-3) var(--wm-space-2);
-  background: var(--wm-bg-card);
-  border-radius: var(--wm-radius-lg);
-  box-shadow: var(--wm-shadow-2);
-  scrollbar-width: none;
-}
-
-.cats::-webkit-scrollbar {
-  display: none;
-}
-
-.cat {
-  flex: 0 0 auto;
-  display: inline-flex;
-  flex-direction: column;
   align-items: center;
-  gap: var(--wm-space-2);
-  min-width: 64px;
-  min-height: var(--wm-tap-min);
-  padding: var(--wm-space-1) 0;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
+  gap: 6px;
 }
 
-.cat-icon {
-  width: 44px;
-  height: 44px;
+.icon-btn {
+  width: 34px;
+  height: 34px;
   display: grid;
   place-items: center;
+  border: none;
   border-radius: var(--wm-radius-full);
-  background: var(--wm-primary-50);
-  color: var(--wm-primary);
-  transition: background-color 0.18s ease, color 0.18s ease;
-}
-
-.cat--on .cat-icon {
-  background: var(--wm-primary);
-  color: #fff;
-}
-
-.cat-name {
-  font-size: var(--wm-font-sm);
-  color: var(--wm-text-2);
-  white-space: nowrap;
-}
-
-.cat--on .cat-name {
-  color: var(--wm-primary);
-  font-weight: 600;
-}
-
-/* ---------------- 通用区块 ---------------- */
-.section {
-  margin: var(--wm-space-3) var(--wm-space-3) 0;
-  padding: var(--wm-space-4);
-  background: var(--wm-bg-card);
-  border-radius: var(--wm-radius-lg);
-  box-shadow: var(--wm-shadow-1);
-}
-
-.section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--wm-space-2);
-  margin-bottom: var(--wm-space-3);
-}
-
-.section-title {
-  font-size: var(--wm-font-lg);
-  font-weight: 600;
-  line-height: var(--wm-leading-tight);
+  background: var(--wm-bg-fill);
   color: var(--wm-text-1);
-}
-
-.section-sub {
-  font-size: var(--wm-font-sm);
-  color: var(--wm-text-3);
-}
-
-.sort-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  min-height: 32px;
-  padding: 0 var(--wm-space-3);
-  border: 1px solid var(--wm-border);
-  border-radius: var(--wm-radius-full);
-  background: var(--wm-bg-card);
-  color: var(--wm-text-3);
-  font-size: var(--wm-font-sm);
   cursor: pointer;
 }
 
-/* ---------------- AI 推荐 ---------------- */
-.rec-scroll {
+.search-wrap {
+  margin-top: 8px;
+}
+
+.ios-search {
   display: flex;
-  gap: var(--wm-space-3);
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 4px 0 12px;
+  border-radius: var(--wm-radius-full);
+  background: var(--wm-bg-fill);
+}
+
+.search-icon {
+  color: var(--wm-text-3);
+  flex-shrink: 0;
+}
+
+.search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 14px;
+  color: var(--wm-text-1);
+}
+
+.search-input::placeholder {
+  color: var(--wm-text-4);
+}
+
+.search-clear {
+  border: none;
+  background: transparent;
+  color: var(--wm-text-4);
+  padding: 4px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.search-go {
+  height: 30px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--wm-radius-full);
+  background: var(--wm-primary);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* ==================== 分类入口 ==================== */
+.cats {
+  display: flex;
+  gap: 10px;
   overflow-x: auto;
-  margin: 0 calc(-1 * var(--wm-space-4));
-  padding: 0 var(--wm-space-4) var(--wm-space-1);
-  scrollbar-width: none;
+  padding: 12px 14px 4px;
 }
 
-.rec-scroll::-webkit-scrollbar {
-  display: none;
-}
-
-.rec-card {
-  flex: 0 0 156px;
+.cat-item {
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  padding: var(--wm-space-3);
-  border: 1px solid var(--wm-primary-100);
-  border-radius: var(--wm-radius-md);
-  background: var(--wm-primary-50);
-  cursor: pointer;
-  transition: transform 0.18s ease, box-shadow 0.18s ease;
-}
-
-.rec-card:active {
-  transform: scale(0.98);
-  box-shadow: var(--wm-shadow-1);
-}
-
-.rec-badge {
-  align-self: flex-start;
-  padding: 1px var(--wm-space-2);
-  border-radius: var(--wm-radius-full);
-  background: var(--wm-primary);
-  color: #fff;
-  font-size: var(--wm-font-xs);
-  line-height: 18px;
-}
-
-.rec-name {
-  margin-top: var(--wm-space-2);
-  font-size: var(--wm-font-md);
-  font-weight: 600;
-  color: var(--wm-text-1);
-}
-
-.rec-reason {
-  margin-top: var(--wm-space-1);
-  min-height: 36px;
-  font-size: var(--wm-font-sm);
-  line-height: var(--wm-leading-normal);
-  color: var(--wm-text-3);
-}
-
-.rec-foot {
-  display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-top: var(--wm-space-2);
+  gap: 5px;
+  min-width: 54px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
 }
 
-.rec-go {
+.cat-squircle {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  background: var(--wm-bg-card);
+  color: var(--wm-text-1);
+  box-shadow: var(--wm-shadow-1);
+  border: 0.5px solid var(--wm-hairline);
+  transition: all 0.2s var(--wm-spring);
+}
+
+.cat-squircle--all {
+  background: #fff2f0;
   color: var(--wm-primary);
 }
+.cat-tone--0 { background: #fff4e8; color: #e86c00; }
+.cat-tone--1 { background: #eef6ff; color: #007aff; }
+.cat-tone--2 { background: #eefaf2; color: #248a3d; }
+.cat-tone--3 { background: #f5f0ff; color: #7c3aed; }
+.cat-tone--4 { background: #fff0f3; color: #e11d48; }
 
-/* ---------------- 本周星选（竞价大厅） ---------------- */
-.star-card {
-  flex: 0 0 168px;
-  position: relative;
-  padding: var(--wm-space-3);
-  padding-top: var(--wm-space-4);
-  border: 1px solid var(--wm-primary-100);
-  border-radius: var(--wm-radius-md);
+.cat-item.active .cat-squircle {
+  background: var(--wm-primary);
+  color: #fff;
+  box-shadow: var(--wm-shadow-primary);
+  border-color: transparent;
+}
+
+.cat-label {
+  font-size: 11px;
+  color: var(--wm-text-2);
+  font-weight: 500;
+}
+
+.cat-item.active .cat-label {
+  color: var(--wm-primary);
+  font-weight: 600;
+}
+
+/* ==================== 信息流主容器 ==================== */
+.feed {
+  padding: 10px 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* 仿参考图 + Apple 分组卡片统一基底 */
+.feed-card {
   background: var(--wm-bg-card);
-  cursor: pointer;
-  transition: transform 0.18s ease, box-shadow 0.18s ease;
-}
-
-.star-card:active {
-  transform: scale(0.98);
+  border-radius: 18px;
+  padding: 13px 12px 14px;
   box-shadow: var(--wm-shadow-1);
+  border: 0.5px solid var(--wm-hairline);
 }
 
-.star-badge {
+.card-head {
+  display: flex;
+  gap: 11px;
+  align-items: flex-start;
+}
+
+/* 顶部爆品精选左侧圆角徽标 */
+.brand-tile {
+  flex: 0 0 68px;
+  width: 68px;
+  height: 68px;
+  border-radius: 13px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 2px 8px rgba(255, 59, 48, 0.16);
+}
+
+.brand-tile--promo {
+  background: linear-gradient(160deg, #ffe9e6 0%, #ffd5ce 100%);
+  border: 0.5px solid rgba(255, 59, 48, 0.18);
+}
+
+.brand-tile-top {
+  flex: 1;
+  display: grid;
+  place-items: center;
+}
+
+.brand-tile-word {
+  font-size: 15px;
+  font-weight: 800;
+  color: #1c1c1e;
+  letter-spacing: -0.02em;
+}
+
+.brand-tile-foot {
+  height: 22px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(90deg, #ff2d55 0%, #ff3b30 100%);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+/* 商家卡片左侧封面 + 品牌/星选角标 */
+.merchant-avatar {
+  position: relative;
+  flex: 0 0 74px;
+  width: 74px;
+  height: 74px;
+  border-radius: 13px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  border: 0.5px solid var(--wm-hairline);
+}
+
+.avatar-letter {
+  font-size: 26px;
+  font-weight: 700;
+  color: rgba(28, 28, 30, 0.72);
+}
+
+.corner-flag {
   position: absolute;
   top: 0;
   left: 0;
-  padding: 1px var(--wm-space-2);
-  border-radius: var(--wm-radius-md) 0 var(--wm-radius-md) 0;
-  background: var(--wm-primary);
+  padding: 2px 6px;
+  border-bottom-right-radius: 8px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.corner-flag--brand {
+  background: linear-gradient(135deg, #2c241b 0%, #4a3a26 100%);
+  color: #f7d794;
+}
+
+.corner-flag--ad {
+  background: rgba(28, 28, 30, 0.72);
   color: #fff;
-  font-size: var(--wm-font-xs);
-  line-height: 18px;
-  font-weight: 600;
 }
 
-.star-badge--1 {
-  background: #e6a23c;
+/* 右侧元信息列 */
+.head-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
 }
 
-.star-name {
-  margin-top: var(--wm-space-2);
+.merchant-title-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.promo-tag {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: linear-gradient(90deg, #ff2d55 0%, #ff5147 100%);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.promo-tag--ad {
+  background: linear-gradient(90deg, #ff9500 0%, #ff6b00 100%);
+}
+
+.head-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--wm-text-1);
+  letter-spacing: -0.02em;
+  line-height: 1.25;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--wm-font-md);
+}
+
+.merchant-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.delivery-chip {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 0.5px solid rgba(0, 122, 255, 0.35);
+  color: #007aff;
+  background: rgba(0, 122, 255, 0.06);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.head-subrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--wm-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.meta-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta-accent {
+  font-style: normal;
+  color: var(--wm-primary);
+  font-weight: 600;
+}
+
+.meta-eta {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--wm-text-3);
+}
+
+/* 评分与口碑胶囊行 */
+.pill-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.rating-score {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--wm-amber);
+  font-variant-numeric: tabular-nums;
+}
+
+.amber-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--wm-amber-bg);
+  color: var(--wm-amber-text);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+/* 细线标签行 */
+.outline-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.red-outline-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 0.5px solid rgba(255, 59, 48, 0.32);
+  color: #d93025;
+  background: rgba(255, 59, 48, 0.04);
+  font-size: 11px;
+}
+
+.mint-tag {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--wm-mint-bg);
+  color: var(--wm-mint-text);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.gray-tag {
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 0.5px solid var(--wm-border);
+  color: var(--wm-text-3);
+  font-size: 11px;
+}
+
+/* ==================== 底部横向菜品货架（核心仿图区） ==================== */
+.shelf {
+  display: flex;
+  gap: 9px;
+  overflow-x: auto;
+  margin-top: 11px;
+  padding-bottom: 2px;
+  scroll-snap-type: x proximity;
+}
+
+/* 顶部卡片左侧「领券补贴」竖卡 */
+.promo-pillar {
+  flex: 0 0 84px;
+  width: 84px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1.5px solid #ff3b30;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  scroll-snap-align: start;
+}
+
+.promo-pillar-body {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 8px 4px;
+  text-align: center;
+}
+
+.promo-pillar-big {
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.18;
+  color: #ff3b30;
+  letter-spacing: 0.02em;
+}
+
+.promo-pillar-foot {
+  height: 30px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #ff3b30 0%, #ff5b37 100%);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* 商家卡片左侧「店铺红包」暖金竖卡（仿超级吃货卡） */
+.coupon-pillar {
+  flex: 0 0 86px;
+  width: 86px;
+  border-radius: 12px;
+  padding: 8px 6px 7px;
+  background: linear-gradient(180deg, #fffaf0 0%, #ffeed1 100%);
+  border: 0.5px solid rgba(217, 130, 43, 0.28);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  scroll-snap-align: start;
+}
+
+.coupon-pillar-top {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #a15c13;
+}
+
+.coupon-pillar-val {
+  font-size: 23px;
+  font-weight: 800;
+  color: #b85d00;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.coupon-yuan {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.coupon-pillar-desc {
+  font-size: 10px;
+  color: #8f6230;
+}
+
+.coupon-pillar-btn {
+  width: 100%;
+  text-align: center;
+  padding: 4px 0;
+  border-radius: 8px;
+  background: #f6d59c;
+  color: #7a3e00;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* 横向单个菜品卡 */
+.dish-tile {
+  flex: 0 0 102px;
+  width: 102px;
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  scroll-snap-align: start;
+}
+
+.skeleton-tile {
+  padding: 6px;
+}
+
+.dish-thumb {
+  position: relative;
+  width: 102px;
+  height: 102px;
+  border-radius: 12px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  border: 0.5px solid var(--wm-hairline);
+}
+
+.thumb-initial {
+  font-size: 28px;
+  font-weight: 700;
+  color: rgba(28, 28, 30, 0.45);
+}
+
+.thumb-badge {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  padding: 2px 5px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(255, 59, 48, 0.9);
+  backdrop-filter: blur(6px);
+}
+
+.badge--sign { background: linear-gradient(90deg, #ff3b30, #ff6230); }
+.badge--hot { background: rgba(235, 77, 75, 0.9); }
+.badge--usercf { background: rgba(255, 149, 0, 0.92); }
+.badge--itemcf { background: rgba(0, 122, 255, 0.88); }
+.badge--tag { background: rgba(52, 199, 89, 0.9); }
+
+.thumb-caption {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 4px;
+  padding: 2px 5px;
+  border-radius: 6px;
+  background: rgba(255, 248, 238, 0.92);
+  backdrop-filter: blur(8px);
+  color: #9e4f00;
+  font-size: 10px;
+  font-weight: 600;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dish-name {
+  margin: 6px 0 3px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--wm-text-1);
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dish-price-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.dish-price-group {
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dish-price {
+  font-size: 15px;
+}
+
+.price-note {
+  font-size: 10px;
+  color: var(--wm-primary);
+  font-weight: 500;
+}
+
+.quick-add {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 50%;
+  background: var(--wm-primary);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(255, 59, 48, 0.3);
+}
+
+/* ==================== 本周星选紧凑条 ==================== */
+.star-strip {
+  background: var(--wm-bg-card);
+  border-radius: 16px;
+  padding: 10px 12px;
+  border: 0.5px solid var(--wm-hairline);
+  box-shadow: var(--wm-shadow-1);
+}
+
+.strip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.strip-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--wm-text-1);
+}
+
+.strip-icon {
+  color: var(--wm-amber);
+}
+
+.strip-sub {
+  font-size: 11px;
+  color: var(--wm-text-3);
+}
+
+.star-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+}
+
+.star-pill {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: var(--wm-bg-page);
+  cursor: pointer;
+}
+
+.star-rank {
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #fff;
+  background: #8e8e93;
+}
+.rank-1 { background: linear-gradient(135deg, #ff9500, #ff5e00); }
+.rank-2 { background: linear-gradient(135deg, #8e8e93, #636366); }
+.rank-3 { background: linear-gradient(135deg, #c68642, #9b5e21); }
+
+.star-name {
+  font-size: 13px;
   font-weight: 600;
   color: var(--wm-text-1);
 }
 
 .star-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--wm-space-1);
-  margin-top: var(--wm-space-1);
-  font-size: var(--wm-font-sm);
+  font-size: 11px;
   color: var(--wm-text-3);
+  font-variant-numeric: tabular-nums;
 }
 
-.star-score {
-  color: var(--wm-primary);
-  font-weight: 600;
-}
-
-.star-dot {
-  color: var(--wm-text-4);
-}
-
-/* ---------------- 商家列表 ---------------- */
-.m-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--wm-space-3);
-}
-
-.m-card {
-  display: flex;
-  gap: var(--wm-space-3);
-  padding: var(--wm-space-3);
-  border: 1px solid var(--wm-border);
-  border-radius: var(--wm-radius-md);
-  background: var(--wm-bg-card);
-  cursor: pointer;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease;
-}
-
-.m-card:active {
-  border-color: var(--wm-primary-200);
-  box-shadow: var(--wm-shadow-1);
-}
-
-.m-logo {
-  flex: 0 0 56px;
-  width: 56px;
-  height: 56px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--wm-radius-md);
-  background: linear-gradient(150deg, var(--wm-primary-light), var(--wm-primary));
-  color: #fff;
-  font-size: var(--wm-font-2xl);
-  font-weight: 600;
-  box-shadow: var(--wm-shadow-1);
-}
-
-.m-body {
-  flex: 1;
-  min-width: 0;
-}
-
-.m-top {
-  display: flex;
-  align-items: center;
-  gap: var(--wm-space-2);
-}
-
-.m-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--wm-font-lg);
-  font-weight: 600;
-  line-height: var(--wm-leading-tight);
-  color: var(--wm-text-1);
-}
-
-.m-ad {
-  flex-shrink: 0;
-  padding: 1px var(--wm-space-2);
-  border: 1px solid var(--wm-primary-200);
-  border-radius: var(--wm-radius-sm);
-  color: var(--wm-primary);
-  font-size: var(--wm-font-xs);
-  line-height: 16px;
-}
-
-.m-rate {
-  display: flex;
-  align-items: center;
-  gap: var(--wm-space-1);
-  margin-top: var(--wm-space-2);
-  font-size: var(--wm-font-sm);
-  color: var(--wm-text-3);
-}
-
-.m-score {
-  color: var(--wm-primary);
-  font-weight: 600;
-}
-
-.m-star {
-  color: var(--wm-primary);
-}
-
-.m-dot {
-  color: var(--wm-text-4);
-}
-
-.m-ship {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--wm-space-1);
-  margin-top: var(--wm-space-1);
-  font-size: var(--wm-font-sm);
-  color: var(--wm-text-3);
-}
-
-.m-range {
-  margin-top: var(--wm-space-1);
-  font-size: var(--wm-font-xs);
-  color: var(--wm-text-4);
-}
-
-/* ---------------- 购物车悬浮入口 ---------------- */
-.cart-fab {
-  position: fixed;
-  right: var(--wm-space-4);
-  bottom: calc(66px + env(safe-area-inset-bottom));
-  z-index: 20;
-  width: 58px;
-  height: 58px;
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  border: 0;
-  border-radius: var(--wm-radius-full);
-  background: linear-gradient(150deg, var(--wm-primary-light), var(--wm-primary));
-  color: #fff;
-  box-shadow: var(--wm-shadow-primary);
-  cursor: pointer;
-  transition: transform 0.18s ease;
-}
-
-.cart-fab:active {
-  transform: scale(0.94);
-}
-
-.fab-text {
-  font-size: var(--wm-font-xs);
-  line-height: 1;
-}
-
-/* ---------------- AI 推荐卡片（新版） ---------------- */
-.ai-dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--wm-primary);
-  margin-right: 6px;
-  animation: pulse 2s infinite;
-  vertical-align: middle;
-}
-
-@keyframes pulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.5; transform: scale(0.85); }
-}
-
-.rec-card {
-  flex: 0 0 148px;
-  display: flex;
-  flex-direction: column;
-  border-radius: var(--wm-radius-md);
-  background: var(--wm-bg-card);
-  overflow: hidden;
-  border: 1px solid var(--wm-border);
-  box-shadow: var(--wm-shadow-1);
-  cursor: pointer;
-  transition: transform 0.18s ease, box-shadow 0.18s ease;
-}
-
-.rec-card:active {
-  transform: scale(0.97);
-  box-shadow: var(--wm-shadow-2);
-}
-
-.rec-skeleton {
-  padding: var(--wm-space-3);
-  min-height: 160px;
-}
-
-.rec-img {
-  position: relative;
-  height: 90px;
-  background: linear-gradient(135deg, var(--wm-primary-50), var(--wm-primary-light));
-  background-size: cover;
-  background-position: center;
-  flex-shrink: 0;
-}
-
-.rec-source-badge {
-  position: absolute;
-  bottom: 6px;
-  left: 6px;
-  padding: 2px 7px;
-  border-radius: var(--wm-radius-full);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 16px;
-  background: rgba(0,0,0,0.5);
-  color: #fff;
-  backdrop-filter: blur(4px);
-}
-
-.rec-source--usercf { background: rgba(var(--wm-primary-rgb, 255,90,0), 0.75); }
-.rec-source--itemcf { background: rgba(60,120,255,0.75); }
-.rec-source--hot    { background: rgba(230,80,30,0.75); }
-.rec-source--geo    { background: rgba(16,185,129,0.75); }
-.rec-source--tag    { background: rgba(139,92,246,0.75); }
-
-.rec-info {
-  padding: var(--wm-space-2) var(--wm-space-3) var(--wm-space-3);
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-}
-
-.rec-name {
-  font-size: var(--wm-font-md);
-  font-weight: 600;
-  color: var(--wm-text-1);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.rec-reason {
-  flex: 1;
-  margin-top: 4px;
-  font-size: var(--wm-font-xs);
-  line-height: 1.4;
-  color: var(--wm-text-3);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.rec-foot {
+/* ==================== Apple Segmented 排序栏 ==================== */
+.sort-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: var(--wm-space-2);
-  gap: 4px;
+  gap: 8px;
+  padding: 2px 2px 0;
 }
 
-.rec-merchant {
-  font-size: 10px;
-  color: var(--wm-text-4);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 68px;
-}
-
-/* ---------------- 口味偏好问卷 ---------------- */
-.pref-panel {
-  padding: var(--wm-space-5) var(--wm-space-4) calc(var(--wm-space-5) + env(safe-area-inset-bottom));
-}
-
-.pref-title {
-  font-size: var(--wm-font-xl);
+.sort-heading {
+  margin: 0;
+  font-size: 17px;
   font-weight: 700;
+  letter-spacing: -0.02em;
   color: var(--wm-text-1);
 }
 
+.segmented {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--wm-bg-fill);
+}
+
+.seg-btn {
+  border: none;
+  background: transparent;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--wm-text-3);
+  cursor: pointer;
+  transition: all 0.2s var(--wm-spring);
+}
+
+.seg-btn.active {
+  background: var(--wm-bg-card);
+  color: var(--wm-text-1);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.merchant-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* ==================== 悬浮毛玻璃购物车胶囊 ==================== */
+.cart-pill {
+  position: fixed;
+  right: 16px;
+  bottom: calc(68px + env(safe-area-inset-bottom));
+  z-index: 25;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 44px;
+  padding: 0 16px 0 14px;
+  border: 0.5px solid rgba(255, 255, 255, 0.25);
+  border-radius: var(--wm-radius-full);
+  background: rgba(28, 28, 30, 0.88);
+  backdrop-filter: var(--wm-material-blur);
+  -webkit-backdrop-filter: var(--wm-material-blur);
+  color: #fff;
+  box-shadow: var(--wm-shadow-3);
+  cursor: pointer;
+}
+
+.cart-pill-text {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* ==================== Apple 口味偏好 Sheet ==================== */
+.pref-sheet {
+  padding: 10px 20px 24px;
+}
+
+.sheet-handle {
+  width: 36px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(60, 60, 67, 0.22);
+  margin: 0 auto 14px;
+}
+
+.pref-title {
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--wm-text-1);
+  letter-spacing: -0.02em;
+}
+
 .pref-sub {
-  margin-top: var(--wm-space-2);
-  font-size: var(--wm-font-sm);
+  margin-top: 4px;
+  font-size: 13px;
   color: var(--wm-text-3);
 }
 
 .pref-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--wm-space-2);
-  margin: var(--wm-space-4) 0;
+  gap: 8px;
+  margin: 16px 0 20px;
 }
 
 .pref-tag {
-  padding: var(--wm-space-2) var(--wm-space-4);
-  border: 1.5px solid var(--wm-border);
+  padding: 7px 14px;
   border-radius: var(--wm-radius-full);
+  border: 0.5px solid var(--wm-border);
   background: var(--wm-bg-page);
   color: var(--wm-text-2);
-  font-size: var(--wm-font-sm);
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
-  transition: all 0.15s ease;
 }
 
-.pref-tag--on {
-  border-color: var(--wm-primary);
+.pref-tag.active {
   background: var(--wm-primary-50);
+  border-color: var(--wm-primary);
   color: var(--wm-primary);
   font-weight: 600;
 }
 
 .pref-confirm {
-  margin-bottom: var(--wm-space-2);
+  margin-bottom: 10px;
 }
 
-.pref-skip {
-  color: var(--wm-text-4);
-  border-color: var(--wm-border);
+/* ==================== 桌面端响应式（>= 768px） ==================== */
+@media (min-width: 768px) {
+  .apple-nav {
+    border-radius: 0 0 20px 20px;
+    padding: 14px 20px;
+  }
+
+  .feed {
+    padding: 14px 20px 0;
+  }
+
+  .merchant-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .cart-pill {
+    right: max(20px, calc(50% - 540px));
+  }
 }
 </style>

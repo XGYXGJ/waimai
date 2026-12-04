@@ -18,6 +18,7 @@ import com.waimai.websocket.WaimaiWsHandler;
 import com.waimai.websocket.WsPusher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.task.AsyncTaskExecutor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -53,6 +54,7 @@ public class RiderService {
     private final AmapClient amapClient;
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
+    private final AsyncTaskExecutor applicationTaskExecutor;
 
     /** rider.work_status：0 休息 / 1 空闲 / 2 配送中 */
     public static final int WORK_REST = 0;
@@ -141,10 +143,10 @@ public class RiderService {
             }
         }
         announceLocation(userId, orderId);
-        // 异步规划骑行路线（商家→收货地址），结果缓存 Redis 供前端模拟骑行使用
+        // 异步规划骑行路线（商家→收货地址），交由 Spring 托管线程池执行，结果缓存 Redis 供前端模拟骑行使用
         final Orders orderForRoute = order;
         final Long orderIdForRoute = orderId;
-        new Thread(() -> planRouteAsync(orderIdForRoute, orderForRoute)).start();
+        applicationTaskExecutor.execute(() -> planRouteAsync(orderIdForRoute, orderForRoute));
     }
 
     /** Redis key 格式：delivery:route:{orderId}，TTL 4 小时 */
@@ -152,7 +154,7 @@ public class RiderService {
 
     /**
      * 异步调用高德骑行路径规划并将路线点存入 Redis。
-     * 由 grab() 通过虚拟线程调用，完全降级安全。
+     * 由 grab() 提交给 applicationTaskExecutor 异步执行，完全降级安全。
      */
     public void planRouteAsync(Long orderId, Orders order) {
         if (order == null) return;

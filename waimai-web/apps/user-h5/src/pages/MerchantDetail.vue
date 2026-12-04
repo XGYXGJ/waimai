@@ -296,10 +296,11 @@ onMounted(load);
 
 /* ---------------- 店铺头部 ---------------- */
 .shop {
-  margin: var(--wm-space-3);
-  padding: var(--wm-space-4);
+  margin: 12px;
+  padding: 16px;
   background: var(--wm-bg-card);
-  border-radius: var(--wm-radius-lg);
+  border-radius: 18px;
+  border: 0.5px solid var(--wm-hairline);
   box-shadow: var(--wm-shadow-1);
 }
 
@@ -559,21 +560,26 @@ onMounted(load);
   line-height: var(--wm-leading-normal);
 }
 
-/* ---------------- 底部购物车栏 ---------------- */
+/* ---------------- Apple 悬浮毛玻璃购物车胶囊 ---------------- */
 .cart-bar {
   position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 10;
+  left: 14px;
+  right: 14px;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  z-index: 20;
+  max-width: 1092px;
+  margin: 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--wm-space-3) var(--wm-space-4);
-  padding-bottom: calc(var(--wm-space-3) + env(safe-area-inset-bottom));
-  background: var(--wm-text-1);
+  padding: 10px 12px 10px 18px;
+  border-radius: var(--wm-radius-full);
+  background: rgba(28, 28, 30, 0.88);
+  backdrop-filter: var(--wm-material-blur);
+  -webkit-backdrop-filter: var(--wm-material-blur);
+  border: 0.5px solid rgba(255, 255, 255, 0.16);
   color: #fff;
-  box-shadow: 0 -4px 16px rgba(24, 24, 32, 0.16);
+  box-shadow: var(--wm-shadow-3);
 }
 
 .cart-info {

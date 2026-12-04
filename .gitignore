@@ -5,7 +5,8 @@
 *.swp
 
 # ===== Java / Maven =====
-waimai-server/target/
+target/
+**/target/
 *.class
 *.jar
 !.mvn/wrapper/maven-wrapper.jar

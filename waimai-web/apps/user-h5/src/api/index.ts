@@ -15,6 +15,9 @@ export const apiSearchDishes = (keyword: string) => get('/merchant/search-dishes
 
 // 推荐
 export const apiDailyRecommend = (lng?: number, lat?: number) => get('/recommend/daily', { lng, lat });
+export const apiRecommendPreference = (tags: string[]) => post('/recommend/preference', { tags });
+export const apiRecommendFeedback = (logId: number, action: 'click' | 'order' = 'click') =>
+  post('/recommend/feedback', { logId, action });
 
 // 竞价大厅（首页「本周星选」展示位，价高者得）
 export const apiHallWinners = () => get('/merchant/hall/winners');
@@ -64,8 +67,54 @@ export const apiUsableCoupons = (merchantId: number, dishAmount: number) => get(
 export const apiSubmitReview = (orderId: number, data: any) => post(`/review/${orderId}`, data);
 export const apiMerchantReviews = (merchantId: number) => get(`/review/merchant/${merchantId}`);
 
-// AI 客服
-export const apiChat = (content: string) => post<{ reply: string; intent: string; degraded: boolean }>('/ai/chat', { content });
+// AI 客服（支持 Function Calling 动态卡片与二次确认）
+export interface AiCardAction {
+  label: string;
+  url?: string;
+  tool?: string;
+  args?: Record<string, any>;
+  style?: 'primary' | 'danger' | 'default' | string;
+  confirmText?: string;
+}
+
+export interface AiCardData {
+  cardType: string;
+  title?: string;
+  subtitle?: string;
+  data?: Record<string, any>;
+  actions?: AiCardAction[];
+  timestamp?: number;
+}
+
+export interface AiPendingConfirmation {
+  toolName: string;
+  label: string;
+  args: Record<string, any>;
+  confirmText: string;
+}
+
+export interface AiChatResponse {
+  reply: string;
+  intent: string;
+  degraded: boolean;
+  cards?: AiCardData[];
+  pendingConfirmations?: AiPendingConfirmation[];
+  toolCalls?: { toolName: string; success: boolean; errorCode?: string }[];
+}
+
+export interface AiToolExecuteResponse {
+  success: boolean;
+  data?: any;
+  card?: AiCardData;
+  message?: string;
+  errorCode?: string;
+}
+
+export const apiChat = (content: string, location?: { lng?: number; lat?: number }) =>
+  post<AiChatResponse>('/ai/chat', { content, lng: location?.lng, lat: location?.lat });
+
+export const apiAiToolExecute = (toolName: string, args: Record<string, any> = {}, confirmed = false) =>
+  post<AiToolExecuteResponse>('/ai/tool/execute', { toolName, args, confirmed });
 
 // 图片上传（会话凭证、工单图片）
 export const apiUpload = async (file: File): Promise<string> => {

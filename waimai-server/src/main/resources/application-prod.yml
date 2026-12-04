@@ -16,6 +16,14 @@ spring:
     password: guest
 
 waimai:
+  ai:
+    ollama-base-url: ${OLLAMA_BASE_URL:http://host.docker.internal:11434}
+  deps:
+    # 生产环境容器编排由 docker compose 负责，后端不再拉起依赖
+    auto-start: false
   frontend:
     # 生产环境不自动拉起前端 dev server
     auto-start: false
+  ai-tool:
+    # 生产环境必须通过环境变量提供，未设置则启动失败
+    internal-key: ${AI_TOOL_INTERNAL_KEY}

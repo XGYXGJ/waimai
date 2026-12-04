@@ -1,10 +1,13 @@
 package com.waimai.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.waimai.ai.engine.BehaviorStatsService;
+import com.waimai.entity.BidCampaign;
 import com.waimai.entity.Dish;
 import com.waimai.entity.Merchant;
 import com.waimai.entity.RecommendLog;
 import com.waimai.entity.UserBehavior;
+import com.waimai.mapper.BidCampaignMapper;
 import com.waimai.mapper.DishMapper;
 import com.waimai.mapper.MerchantMapper;
 import com.waimai.mapper.RecommendLogMapper;
@@ -12,10 +15,12 @@ import com.waimai.mapper.UserBehaviorMapper;
 import com.waimai.common.util.GeoUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.task.AsyncTaskExecutor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -42,10 +47,13 @@ public class RecommendService {
 
     private final DishMapper dishMapper;
     private final MerchantMapper merchantMapper;
+    private final BidCampaignMapper bidCampaignMapper;
     private final RecommendLogMapper recommendLogMapper;
     private final UserBehaviorMapper userBehaviorMapper;
     private final StringRedisTemplate redis;
     private final SysConfigService sysConfigService;
+    private final BehaviorStatsService behaviorStatsService;
+    private final AsyncTaskExecutor applicationTaskExecutor;
 
     // ----------------------------------------------------------------
     // 对外接口
@@ -72,34 +80,65 @@ public class RecommendService {
             m.put("source", sd.source);
             m.put("score", sd.finalScore);
             m.put("ctr", sd.ctr);
+            m.put("bidScore", sd.bidScore);
             m.put("reason", "近期热门，很多人都在点");
-            result.add(m);
 
             if (userId != null) {
-                RecommendLog log = new RecommendLog();
-                log.setUserId(userId);
-                log.setDishId(sd.dish.getId());
-                log.setMerchantId(sd.dish.getMerchantId());
-                log.setSource(sd.source);
+                RecommendLog logRow = new RecommendLog();
+                logRow.setUserId(userId);
+                logRow.setDishId(sd.dish.getId());
+                logRow.setMerchantId(sd.dish.getMerchantId());
+                logRow.setSource(sd.source);
                 double safeScore = finite(sd.finalScore);
-                log.setScore(BigDecimal.valueOf(safeScore));
-                log.setIsExposed(1);
-                log.setIsClicked(0);
-                log.setIsOrdered(0);
-                log.setReason("近期热门，很多人都在点");
-                recommendLogMapper.insert(log);
+                logRow.setScore(BigDecimal.valueOf(safeScore));
+                logRow.setIsExposed(1);
+                logRow.setIsClicked(0);
+                logRow.setIsOrdered(0);
+                logRow.setReason("近期热门，很多人都在点");
+                recommendLogMapper.insert(logRow);
+                m.put("logId", logRow.getId());
+
+                // 异步向 Python 上报曝光，写入 Redis dish:ctr:{dishId} 分母，不阻塞首页响应
+                final Long dishId = sd.dish.getId();
+                applicationTaskExecutor.execute(() -> reportBehaviorToAi(userId, dishId, "expose", List.of()));
             }
+            result.add(m);
         }
         return result;
     }
 
-    /** 点击/下单反馈：更新推荐日志，供 Python CTR 统计使用。 */
+    /** 点击/下单反馈：更新推荐日志并异步同步至 Python CTR 与画像统计。 */
     public void feedback(Long userId, Long logId, String action) {
-        RecommendLog log = recommendLogMapper.selectById(logId);
-        if (log == null || !log.getUserId().equals(userId)) return;
-        if ("click".equals(action)) log.setIsClicked(1);
-        if ("order".equals(action)) log.setIsOrdered(1);
-        recommendLogMapper.updateById(log);
+        RecommendLog logRow = recommendLogMapper.selectById(logId);
+        if (logRow == null || !logRow.getUserId().equals(userId)) return;
+        if ("click".equals(action)) logRow.setIsClicked(1);
+        if ("order".equals(action)) logRow.setIsOrdered(1);
+        recommendLogMapper.updateById(logRow);
+
+        Long dishId = logRow.getDishId();
+        if (dishId != null) {
+            Dish dish = dishMapper.selectById(dishId);
+            List<String> tags = parseTags(dish == null ? null : dish.getTags());
+            applicationTaskExecutor.execute(() -> reportBehaviorToAi(userId, dishId, action, tags));
+        }
+    }
+
+    private void reportBehaviorToAi(Long userId, Long dishId, String action, List<String> tags) {
+        try {
+            behaviorStatsService.recordFeedback(userId, dishId, action, tags);
+        } catch (Exception e) {
+            log.debug("behavior feedback skipped: {}", e.getMessage());
+        }
+    }
+
+    private static List<String> parseTags(String raw) {
+        if (raw == null || raw.isBlank()) return List.of();
+        List<String> out = new ArrayList<>();
+        for (String t : raw.split("[,，]")) {
+            String trimmed = t.trim();
+            if (!trimmed.isEmpty()) out.add(trimmed);
+        }
+        return out;
     }
 
     // ----------------------------------------------------------------
@@ -226,12 +265,17 @@ public class RecommendService {
         // 预读 CTR（批量读 Redis，避免 N+1）
         Map<Long, Double> ctrMap = batchReadCtr(
                 candidates.stream().map(s -> s.dish.getId()).collect(Collectors.toList()));
+        // 预读候选商家的有效竞价分（归一化到 [0, 1]，与权重 recommend.weight.bid 真实融合）
+        Map<Long, Double> bidScoreMap = batchReadBidScores(
+                candidates.stream().map(s -> s.dish.getMerchantId()).filter(Objects::nonNull).collect(Collectors.toSet()));
 
         for (ScoredDish s : candidates) {
             double sales  = s.dish.getMonthlySales() == null ? 0 : s.dish.getMonthlySales();
             double rating = s.merchantRating > 0 ? s.merchantRating : 4.5;
             double ctr    = ctrMap.getOrDefault(s.dish.getId(), 0.0);
+            double bid    = bidScoreMap.getOrDefault(s.dish.getMerchantId(), 0.0);
             s.ctr = ctr;
+            s.bidScore = bid;
 
             double recScore     = s.recScore * sourceWeight(s.source);
             double qualityScore = 0.5 * (sales / maxSales) + 0.5 * (rating / 5.0);
@@ -239,11 +283,43 @@ public class RecommendService {
             double epsilon      = Math.random() * 0.005;
 
             double score = wRec * recScore + wQuality * qualityScore
-                    + wCtr * ctrScore + wBid * 0 + epsilon;
+                    + wCtr * ctrScore + wBid * bid + epsilon;
             s.finalScore = finite(score);
         }
         candidates.sort((a, b) -> Double.compare(b.finalScore, a.finalScore));
         return candidates;
+    }
+
+    /**
+     * 读取候选商家的有效竞价计划（状态开启、未过期且未超今日预算），
+     * 按商家取最高出价并做最大值归一化到 [0, 1]，融入融合精排。
+     */
+    private Map<Long, Double> batchReadBidScores(Set<Long> merchantIds) {
+        Map<Long, Double> result = new HashMap<>();
+        if (merchantIds == null || merchantIds.isEmpty()) return result;
+        LocalDate today = LocalDate.now();
+        List<BidCampaign> campaigns = bidCampaignMapper.selectList(new QueryWrapper<BidCampaign>()
+                .eq("status", 1)
+                .in("merchant_id", merchantIds)
+                .ge("end_date", today));
+        if (campaigns == null || campaigns.isEmpty()) return result;
+
+        Map<Long, Double> maxBidByMerchant = new HashMap<>();
+        double globalMax = 0.0;
+        for (BidCampaign c : campaigns) {
+            if (c.getBid() == null || c.getBid().doubleValue() <= 0) continue;
+            if (c.getStartDate() != null && c.getStartDate().isAfter(today)) continue;
+            if (c.getDailyBudget() != null && c.getTodaySpent() != null
+                    && c.getTodaySpent().compareTo(c.getDailyBudget()) >= 0) continue;
+            double b = c.getBid().doubleValue();
+            maxBidByMerchant.merge(c.getMerchantId(), b, Math::max);
+            if (b > globalMax) globalMax = b;
+        }
+        if (globalMax <= 0) return result;
+        for (Map.Entry<Long, Double> e : maxBidByMerchant.entrySet()) {
+            result.put(e.getKey(), e.getValue() / globalMax);
+        }
+        return result;
     }
 
     private Map<Long, Double> batchReadCtr(List<Long> dishIds) {
@@ -323,6 +399,7 @@ public class RecommendService {
         double merchantRating = 4.5;
         double finalScore;
         double ctr = 0.0;
+        double bidScore = 0.0;
 
         ScoredDish(Dish d, String source, double recScore) {
             this.dish      = d;

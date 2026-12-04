@@ -138,7 +138,74 @@ public class MerchantService {
         int total = merged.size();
         int from = Math.min((page - 1) * size, total);
         int to = Math.min(from + size, total);
-        return Map.of("records", merged.subList(from, to), "total", total, "pages", (total + size - 1) / size);
+        List<Map<String, Object>> pageRecords = new ArrayList<>(merged.subList(from, to));
+        attachFeedExtras(pageRecords);
+        return Map.of("records", pageRecords, "total", total, "pages", (total + size - 1) / size);
+    }
+
+    /**
+     * 为列表页的商家批量补齐预览菜品（每店 Top 4）与生效优惠券（每店 Top 2），
+     * 仅发起 2 次批量查询避免 N+1，支撑用户端首页「商家 + 横向菜品快捷加购」卡片流。
+     */
+    private void attachFeedExtras(List<Map<String, Object>> records) {
+        if (records == null || records.isEmpty()) return;
+        List<Long> ids = records.stream()
+                .map(r -> r.get("id"))
+                .filter(Objects::nonNull)
+                .map(v -> ((Number) v).longValue())
+                .distinct()
+                .toList();
+        if (ids.isEmpty()) return;
+
+        // 1. 批量拉取上架菜品（按推荐与月销降序），每家最多取 4 道
+        List<Dish> dishes = dishMapper.selectList(new QueryWrapper<Dish>()
+                .eq("status", 1)
+                .in("merchant_id", ids)
+                .orderByDesc("is_recommend")
+                .orderByDesc("monthly_sales"));
+        Map<Long, List<Map<String, Object>>> dishMap = new HashMap<>();
+        for (Dish d : dishes) {
+            List<Map<String, Object>> bucket = dishMap.computeIfAbsent(d.getMerchantId(), k -> new ArrayList<>());
+            if (bucket.size() >= 4) continue;
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", d.getId());
+            item.put("name", d.getName());
+            item.put("image", d.getImage());
+            item.put("price", d.getPrice());
+            item.put("monthlySales", d.getMonthlySales());
+            item.put("isRecommend", d.getIsRecommend());
+            item.put("tags", d.getTags());
+            item.put("stock", d.getStock());
+            bucket.add(item);
+        }
+
+        // 2. 批量拉取生效中的店铺优惠券，每家最多取 2 张
+        LocalDateTime now = LocalDateTime.now();
+        List<Coupon> coupons = couponMapper.selectList(new QueryWrapper<Coupon>()
+                .eq("status", 1)
+                .in("merchant_id", ids)
+                .le("start_time", now)
+                .ge("end_time", now)
+                .orderByDesc("discount_amount"));
+        Map<Long, List<Map<String, Object>>> couponMap = new HashMap<>();
+        for (Coupon c : coupons) {
+            List<Map<String, Object>> bucket = couponMap.computeIfAbsent(c.getMerchantId(), k -> new ArrayList<>());
+            if (bucket.size() >= 2) continue;
+            Map<String, Object> cm = new LinkedHashMap<>();
+            cm.put("id", c.getId());
+            cm.put("name", c.getName());
+            cm.put("type", c.getType());
+            cm.put("thresholdAmount", c.getThresholdAmount());
+            cm.put("discountAmount", c.getDiscountAmount());
+            cm.put("discountRate", c.getDiscountRate());
+            bucket.add(cm);
+        }
+
+        for (Map<String, Object> rec : records) {
+            Long mid = ((Number) rec.get("id")).longValue();
+            rec.put("previewDishes", dishMap.getOrDefault(mid, List.of()));
+            rec.put("coupons", couponMap.getOrDefault(mid, List.of()));
+        }
     }
 
     private boolean contains(int[] arr, int v) {
@@ -316,9 +383,11 @@ public class MerchantService {
         vo.put("auditStatus", m.getAuditStatus());
         if (km != null) {
             vo.put("distanceKm", Math.round(km * 10) / 10.0);
+            vo.put("etaMinutes", Math.max(18, (int) Math.round(18 + km * 6)));
             vo.put("inRange", pricingService.inRange(m.getDeliveryRadiusKm(), km));
         } else {
             vo.put("distanceKm", 0);
+            vo.put("etaMinutes", 25);
             vo.put("inRange", true);
         }
         return vo;

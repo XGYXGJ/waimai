@@ -1,0 +1,17 @@
+spring:
+  application:
+    name: waimai-ai-tool
+
+# MyBatis Plus 配置
+mybatis-plus:
+  configuration:
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+    map-underscore-to-camel-case: true
+
+# Logging
+logging:
+  level:
+    root: INFO
+    com.waimai.ai.tool: DEBUG
+  pattern:
+    console: "%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"

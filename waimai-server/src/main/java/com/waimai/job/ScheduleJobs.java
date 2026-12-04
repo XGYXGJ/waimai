@@ -1,6 +1,7 @@
 package com.waimai.job;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.waimai.ai.engine.BehaviorStatsService;
 import com.waimai.config.RabbitMQConfig;
 import com.waimai.entity.*;
 import com.waimai.mapper.*;
@@ -42,6 +43,7 @@ public class ScheduleJobs {
     private final TrackService trackService;
     private final BidHallService bidHallService;
     private final WsPusher wsPusher;
+    private final BehaviorStatsService behaviorStatsService;
 
     /* ---------- ItemCF 相似度（每日 3:00） ---------- */
 
@@ -92,44 +94,15 @@ public class ScheduleJobs {
         log.info("[job] ItemCF similarity done, dishes={}", cooccur.size());
     }
 
-    /* ---------- 用户画像（每日 3:30） ---------- */
+    /* ---------- UserCF 协同过滤与用户画像（每小时整点） ---------- */
 
-    @Scheduled(cron = "0 30 3 * * ?")
-    public void updateUserProfile() {
-        log.info("[job] user profile update start");
-        LocalDateTime since = LocalDateTime.now().minusDays(90);
-        List<UserBehavior> behaviors = userBehaviorMapper.selectList(
-                new QueryWrapper<UserBehavior>().ge("created_at", since));
-
-        Map<Long, Map<String, Double>> profile = new HashMap<>();
-        for (UserBehavior b : behaviors) {
-            if (b.getDishId() == null) continue;
-            Dish d = dishMapper.selectById(b.getDishId());
-            if (d == null || d.getTags() == null) continue;
-            double weight = switch (b.getAction()) {
-                case "VIEW" -> 1;
-                case "CART", "FAV" -> 2;
-                case "ORDER" -> 3;
-                default -> 0;
-            };
-            for (String tag : d.getTags().split("[,，]")) {
-                tag = tag.trim();
-                if (tag.isEmpty()) continue;
-                profile.computeIfAbsent(b.getUserId(), k -> new HashMap<>())
-                        .merge(tag, weight, Double::sum);
-            }
+    @Scheduled(cron = "0 0 * * * ?")
+    public void runUserCfHourly() {
+        try {
+            behaviorStatsService.runUserCfBatch();
+        } catch (Exception e) {
+            log.warn("[job] UserCF 定时批处理失败：{}", e.getMessage());
         }
-        for (Map.Entry<Long, Map<String, Double>> e : profile.entrySet()) {
-            String key = "user:profile:" + e.getKey();
-            redis.delete(key);
-            Map<String, String> hash = e.getValue().entrySet().stream()
-                    .sorted((a, b) -> b.getValue().compareTo(a.getValue()))
-                    .limit(10)
-                    .collect(Collectors.toMap(Map.Entry::getKey, x -> String.valueOf(x.getValue()),
-                            (a, b) -> a, LinkedHashMap::new));
-            if (!hash.isEmpty()) redis.opsForHash().putAll(key, hash);
-        }
-        log.info("[job] user profile update done, users={}", profile.size());
     }
 
     /* ---------- 销量日聚合（每日 1:00） ---------- */
@@ -256,8 +229,8 @@ public class ScheduleJobs {
     /* ---------- 库存 Redis/DB 对账（每5分钟） ---------- */
 
     /**
-     * 检测 Redis 库存与 DB 库存的差异，差异超过阈值时以 DB 为准修复 Redis。
-     * 用于兜底 Redis 重启、缓存穿透等导致的不一致。
+     * 检测 Redis 库存与 DB 库存的差异，发现任意不一致时以 DB 为准校准 Redis。
+     * 用于兜底 Redis 重启、异常中断等导致的不一致。
      */
     @Scheduled(cron = "0 */5 * * * ?")
     public void reconcileStock() {
@@ -267,14 +240,46 @@ public class ScheduleJobs {
             String key = "dish:stock:" + d.getId();
             String val = redis.opsForValue().get(key);
             if (val == null) continue; // 未缓存的不处理（按需加载）
-            int redisStock = Integer.parseInt(val);
             int dbStock = d.getStock() == null ? 0 : d.getStock();
-            if (Math.abs(redisStock - dbStock) > 10) {
-                // 差异超过10，以DB为准修复Redis
+            Integer redisStock = null;
+            try {
+                redisStock = Integer.parseInt(val.trim());
+            } catch (NumberFormatException ignored) {
+                // 脏值直接按 DB 修复
+            }
+            if (redisStock == null || redisStock != dbStock) {
                 redis.opsForValue().set(key, String.valueOf(dbStock));
                 fixed++;
             }
         }
         if (fixed > 0) log.warn("[job] stock reconcile fixed={}", fixed);
+    }
+
+    /* ---------- 超时未支付订单兜底取消（每分钟） ---------- */
+
+    /**
+     * RabbitMQ 不可用（或消息丢失）时，这个任务就是最后防线：每分钟扫一遍
+     * 「状态仍是待支付、且下单已超过 {@link RabbitMQConfig#ORDER_PAY_TIMEOUT_MINUTES} 分钟」的订单。
+     * 取消逻辑复用 {@link OrderService#cancelOnTimeout}（本身对状态做了幂等判断，重复触发无副作用）。
+     */
+    @Scheduled(cron = "0 * * * * ?")
+    public void cancelTimeoutOrders() {
+        LocalDateTime deadline = LocalDateTime.now().minusMinutes(RabbitMQConfig.ORDER_PAY_TIMEOUT_MINUTES);
+        List<Orders> list = ordersMapper.selectList(new QueryWrapper<Orders>()
+                .eq("status", "PENDING_PAYMENT")
+                .lt("created_at", deadline));
+        if (list.isEmpty()) {
+            return;
+        }
+        int done = 0;
+        for (Orders order : list) {
+            try {
+                orderService.cancelOnTimeout(order.getId());
+                done++;
+            } catch (Exception e) {
+                log.warn("[job] 兜底取消订单 {} 失败：{}", order.getId(), e.getMessage());
+            }
+        }
+        log.info("[job] timeout orders cancelled, scanned={}, cancelled={}", list.size(), done);
     }
 }

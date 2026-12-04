@@ -115,6 +115,15 @@ public class WebDTO {
     @Data
     public static class ChatSendReq {
         private String content;
+        private Double lng;
+        private Double lat;
+    }
+
+    @Data
+    public static class AiToolExecuteReq {
+        private String toolName;
+        private java.util.Map<String, Object> args;
+        private Boolean confirmed;
     }
 
     @Data

@@ -21,8 +21,11 @@ waimai:
     access-ttl-hours: 2
     refresh-ttl-days: 7
   ai:
-    base-url: http://localhost:8000
-    internal-token: dev-token-123
+    # 本地 Ollama 兜底地址（模型池配置在 MySQL ai_model 表中管理）
+    ollama-base-url: ${OLLAMA_BASE_URL:http://127.0.0.1:11434}
+  ai-tool:
+    # AI 服务调用 /api/ai-tools/** 时必须携带请求头 X-Internal-Key（生产环境务必用环境变量覆盖）
+    internal-key: ${AI_TOOL_INTERNAL_KEY:dev-ai-tool-key-123}
   upload:
     dir: ./uploads
   frontend:
@@ -34,8 +37,9 @@ waimai:
     # 需要 Docker Desktop 已启动；Docker 没起来只会告警，不影响后端本身启动。
     # 生产环境（server 跑在容器里）请置 false，容器编排交给 docker compose / K8s
     auto-start: true
-    # 需要接管的 compose 服务名；MySQL 是本机 Windows 服务（3306），不由 docker 管理（见下面的 check-database）
-    services: redis,rabbitmq,ai
+    # 需要接管的 compose 服务名；AI 能力已内置在 Java 后端，仅需 Redis + RabbitMQ；
+    # MySQL 是本机 Windows 服务（3306），不由 docker 管理（见下面的 check-database）
+    services: redis,rabbitmq
     # 留空 = 从工作目录向上自动查找 docker-compose.yml；也可写绝对路径固定下来
     compose-file:
     # 启动命令与 AI 健康检查的超时（秒），首次构建镜像会更久

@@ -1,7 +1,15 @@
 package com.waimai.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.waimai.client.AiClient;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.waimai.ai.engine.AiPrompts;
+import com.waimai.ai.engine.BehaviorStatsService;
+import com.waimai.ai.engine.LlmGateway;
+import com.waimai.ai.tool.core.ToolRegistry;
+import com.waimai.ai.tool.dto.CardData;
+import com.waimai.ai.tool.dto.ToolRequest;
+import com.waimai.ai.tool.dto.ToolResponse;
+import com.waimai.ai.tool.service.ToolExecutor;
 import com.waimai.dto.WebDTO;
 import com.waimai.entity.*;
 import com.waimai.mapper.*;
@@ -15,15 +23,26 @@ import java.time.LocalDateTime;
 import java.util.*;
 
 /**
- * AI 能力编排：智能客服、每日推荐理由、评论情感分析、销量预测。
- * 统一处理 degraded 降级（云端→Ollama→固定话术/模板理由）。
+ * AI 能力编排（全栈 Java 原生实现）：
+ * 智能客服（进程内 Function Calling + 动态卡片）、每日推荐理由、评论情感分析、销量预测、推荐指标监控。
+ * 统一处理 degraded 降级（模型池多级降级 → 内置话术/模板理由）。
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class AiService {
 
-    private final AiClient aiClient;
+    /** 单轮对话最大工具调用轮次，防止模型死循环 */
+    private static final int MAX_TOOL_ROUNDS = 3;
+
+    private static final Map<String, String> TOOL_LABELS = Map.of(
+            "cancel_order", "取消订单",
+            "apply_refund", "申请退款",
+            "notify_rider", "加急催单"
+    );
+
+    private final LlmGateway llmGateway;
+    private final BehaviorStatsService behaviorStatsService;
     private final OrdersMapper ordersMapper;
     private final RiderMapper riderMapper;
     private final MerchantMapper merchantMapper;
@@ -34,13 +53,17 @@ public class AiService {
     private final ChatMessageMapper chatMessageMapper;
     private final StringRedisTemplate redis;
     private final RecommendService recommendService;
-    private final SysConfigService sysConfigService;
+    private final ToolRegistry toolRegistry;
+    private final ToolExecutor toolExecutor;
+    private final ObjectMapper objectMapper;
 
-    /* ---------- 智能客服 ---------- */
+    /* ---------- 智能客服（进程内 Function Calling） ---------- */
 
     public Map<String, Object> chat(Long userId, WebDTO.ChatSendReq req) {
         String message = req.getContent();
-        if (message == null || message.isBlank()) throw new com.waimai.common.exception.BizException("消息不能为空");
+        if (message == null || message.isBlank()) {
+            throw new com.waimai.common.exception.BizException("消息不能为空");
+        }
 
         // 配额：每用户每日 50 次
         String quotaKey = "ai:quota:" + userId + ":" + LocalDate.now();
@@ -48,54 +71,211 @@ public class AiService {
         if (used == 1) redis.expire(quotaKey, java.time.Duration.ofDays(1));
         if (used > 50) throw new com.waimai.common.exception.BizException("今日 AI 客服使用次数已达上限");
 
-        // 找会话
         ChatSession session = findOrCreateSession(userId);
-
-        // 注入订单上下文
         Map<String, Object> orderContext = buildOrderContext(userId);
+        Map<String, Object> userLocation = (req.getLng() != null && req.getLat() != null)
+                ? Map.of("lng", req.getLng(), "lat", req.getLat()) : null;
+        String intent = guessIntent(message);
 
-        // 历史
-        List<Map<String, String>> history = recentHistory(session.getId(), 6);
+        // 拼装系统提示与上下文
+        Map<String, Object> ctxBundle = new LinkedHashMap<>();
+        if (orderContext != null) ctxBundle.put("activeOrder", orderContext);
+        if (userLocation != null) ctxBundle.put("userLocation", userLocation);
+        String ctxText = ctxBundle.isEmpty() ? "用户当前无进行中的订单" : toJsonQuietly(ctxBundle);
 
-        Map<String, Object> payload = new HashMap<>();
-        payload.put("sessionId", String.valueOf(session.getId()));
-        payload.put("userId", userId);
-        payload.put("message", message);
-        payload.put("orderContext", orderContext);
-        payload.put("history", history);
+        List<Map<String, Object>> messages = new ArrayList<>();
+        messages.add(Map.of("role", "system",
+                "content", AiPrompts.CUSTOMER_SERVICE_SYSTEM.replace("{order_context}", ctxText)));
+        for (Map<String, String> h : recentHistory(session.getId(), 6)) {
+            messages.add(Map.of("role", h.get("role"), "content", h.get("content")));
+        }
+        messages.add(Map.of("role", "user", "content", message));
 
-        AiClient.AiResp resp = aiClient.chat(payload);
-        String reply;
-        String intent = resp.str("intent");
-        if (resp.degraded) {
+        // 进程内直接拉取 OpenAI Function Schema（零 HTTP 往返）
+        List<Map<String, Object>> openAiTools = buildOpenAiTools();
+
+        List<CardData> cards = new ArrayList<>();
+        List<Map<String, Object>> pendingConfirmations = new ArrayList<>();
+        List<Map<String, Object>> toolCallsTrace = new ArrayList<>();
+
+        String reply = "";
+        boolean degraded = false;
+
+        try {
+            boolean finished = false;
+            for (int round = 0; round < MAX_TOOL_ROUNDS; round++) {
+                LlmGateway.LlmTurn turn = llmGateway.chatTurn(
+                        messages, openAiTools.isEmpty() ? null : openAiTools, 0.7, 400);
+                List<LlmGateway.ToolCall> tcalls = turn.toolCalls();
+                if (tcalls == null || tcalls.isEmpty()) {
+                    reply = turn.content();
+                    finished = true;
+                    break;
+                }
+
+                // 写入 assistant 工具调用消息
+                List<Map<String, Object>> assistantCalls = new ArrayList<>();
+                for (LlmGateway.ToolCall tc : tcalls) {
+                    assistantCalls.add(Map.of(
+                            "id", tc.id(),
+                            "type", "function",
+                            "function", Map.of("name", tc.name(), "arguments", tc.rawArguments())
+                    ));
+                }
+                Map<String, Object> assistantMsg = new LinkedHashMap<>();
+                assistantMsg.put("role", "assistant");
+                assistantMsg.put("content", turn.content() == null ? "" : turn.content());
+                assistantMsg.put("tool_calls", assistantCalls);
+                messages.add(assistantMsg);
+
+                // 进程内直调 ToolExecutor（零网络回环，userId 严格取自已验签的 JWT）
+                for (LlmGateway.ToolCall tc : tcalls) {
+                    Map<String, Object> targs = new LinkedHashMap<>(tc.arguments());
+                    if ("search_merchants".equals(tc.name()) && userLocation != null) {
+                        targs.putIfAbsent("lng", userLocation.get("lng"));
+                        targs.putIfAbsent("lat", userLocation.get("lat"));
+                    }
+                    ToolRequest toolReq = ToolRequest.builder()
+                            .toolName(tc.name())
+                            .args(targs)
+                            .userId(userId)
+                            .sessionId(String.valueOf(session.getId()))
+                            .confirmed(false)
+                            .build();
+                    ToolResponse res = toolExecutor.execute(toolReq);
+
+                    Map<String, Object> trace = new LinkedHashMap<>();
+                    trace.put("toolName", tc.name());
+                    trace.put("success", res.isSuccess());
+                    trace.put("errorCode", res.getErrorCode());
+                    toolCallsTrace.add(trace);
+
+                    if (res.getCard() != null) {
+                        cards.add(res.getCard());
+                    }
+                    if ("REQUIRES_CONFIRMATION".equals(res.getErrorCode())) {
+                        Map<String, Object> pc = new LinkedHashMap<>();
+                        pc.put("toolName", tc.name());
+                        pc.put("label", TOOL_LABELS.getOrDefault(tc.name(), tc.name()));
+                        pc.put("args", targs);
+                        pc.put("confirmText", buildConfirmText(tc.name(), targs, res));
+                        pendingConfirmations.add(pc);
+                    }
+
+                    // 精简结果喂回 LLM（去掉前端渲染卡片结构，省 Token）
+                    Map<String, Object> compact = new LinkedHashMap<>();
+                    compact.put("success", res.isSuccess());
+                    compact.put("message", res.getMessage());
+                    compact.put("errorCode", res.getErrorCode());
+                    compact.put("data", res.getData());
+                    messages.add(Map.of(
+                            "role", "tool",
+                            "tool_call_id", tc.id(),
+                            "content", toJsonQuietly(compact)
+                    ));
+                }
+            }
+
+            if (!finished) {
+                // 达最大轮次后做一次纯文本收尾总结
+                LlmGateway.LlmTurn finalTurn = llmGateway.chatTurn(messages, null, 0.7, 300);
+                reply = finalTurn.content();
+            }
+
+            if (reply == null || reply.isBlank()) {
+                if (!pendingConfirmations.isEmpty()) {
+                    reply = "该操作涉及订单状态变更，请点击下方确认按钮继续处理。";
+                } else if (!cards.isEmpty()) {
+                    reply = "已为您查询到相关信息，请查看下方卡片~";
+                } else {
+                    reply = fallbackReply(message, orderContext, intent);
+                }
+            }
+        } catch (LlmGateway.LlmException e) {
+            log.warn("[AI] 智能客服模型全降级：{}", e.getMessage());
+            degraded = true;
             reply = fallbackReply(message, orderContext, intent);
-        } else {
-            reply = resp.str("reply");
-            if (reply == null || reply.isBlank()) reply = fallbackReply(message, orderContext, intent);
         }
 
-        // 落库
+        // 落库对话历史
         ChatMessage um = new ChatMessage();
         um.setSessionId(session.getId());
         um.setRole("user");
         um.setContent(message);
         chatMessageMapper.insert(um);
+
         ChatMessage am = new ChatMessage();
         am.setSessionId(session.getId());
         am.setRole("assistant");
         am.setContent(reply);
         chatMessageMapper.insert(am);
 
-        // 催单真实落地
         if ("URGE".equals(intent) && orderContext != null && orderContext.get("orderNo") != null) {
             log.info("urge order {} triggered", orderContext.get("orderNo"));
         }
 
-        Map<String, Object> result = new HashMap<>();
+        Map<String, Object> result = new LinkedHashMap<>();
         result.put("reply", reply);
-        result.put("intent", intent == null ? "OTHER" : intent);
-        result.put("degraded", resp.degraded);
+        result.put("intent", intent);
+        result.put("degraded", degraded);
+        result.put("cards", cards);
+        result.put("pendingConfirmations", pendingConfirmations);
+        result.put("toolCalls", toolCallsTrace);
         return result;
+    }
+
+    /**
+     * 前端用户在聊天卡片上点击操作按钮或二次确认时调用。
+     * userId 强制取自已验签的 JWT，绝不信任前端入参。
+     */
+    public ToolResponse executeToolForUser(Long userId, WebDTO.AiToolExecuteReq req) {
+        if (req == null || req.getToolName() == null || req.getToolName().isBlank()) {
+            throw new com.waimai.common.exception.BizException("工具名称不能为空");
+        }
+        ChatSession session = findOrCreateSession(userId);
+        ToolRequest toolReq = ToolRequest.builder()
+                .toolName(req.getToolName().trim())
+                .args(req.getArgs() == null ? new HashMap<>() : req.getArgs())
+                .userId(userId)
+                .sessionId(String.valueOf(session.getId()))
+                .confirmed(Boolean.TRUE.equals(req.getConfirmed()))
+                .build();
+        ToolResponse response = toolExecutor.execute(toolReq);
+
+        if (response != null && response.isSuccess()) {
+            ChatMessage am = new ChatMessage();
+            am.setSessionId(session.getId());
+            am.setRole("assistant");
+            String title = response.getCard() != null && response.getCard().getTitle() != null
+                    ? response.getCard().getTitle() : req.getToolName();
+            String msg = response.getMessage() != null && !response.getMessage().isBlank()
+                    ? response.getMessage() : "操作已完成";
+            am.setContent("[" + title + "] " + msg);
+            chatMessageMapper.insert(am);
+        }
+        return response;
+    }
+
+    private List<Map<String, Object>> buildOpenAiTools() {
+        List<Map<String, Object>> raw = toolRegistry.toOpenAIFunctions();
+        if (raw == null || raw.isEmpty()) return List.of();
+        List<Map<String, Object>> out = new ArrayList<>(raw.size());
+        for (Map<String, Object> fn : raw) {
+            out.add(Map.of("type", "function", "function", fn));
+        }
+        return out;
+    }
+
+    private String buildConfirmText(String toolName, Map<String, Object> args, ToolResponse res) {
+        if (res.getData() instanceof Map<?, ?> m && m.get("confirmText") != null) {
+            return String.valueOf(m.get("confirmText"));
+        }
+        String label = TOOL_LABELS.getOrDefault(toolName, toolName);
+        Object orderId = args.get("orderId");
+        if (orderId != null) {
+            return "确定要对订单 #" + orderId + " 执行「" + label + "」吗？";
+        }
+        return "确定要执行「" + label + "」操作吗？";
     }
 
     private ChatSession findOrCreateSession(Long userId) {
@@ -134,7 +314,8 @@ public class AiService {
         if (list.isEmpty()) return null;
         Orders o = list.get(0);
         Merchant m = merchantMapper.selectById(o.getMerchantId());
-        Map<String, Object> ctx = new HashMap<>();
+        Map<String, Object> ctx = new LinkedHashMap<>();
+        ctx.put("orderId", o.getId());
         ctx.put("orderNo", o.getOrderNo());
         ctx.put("status", o.getStatus());
         ctx.put("merchantName", m == null ? "" : m.getShopName());
@@ -164,20 +345,19 @@ public class AiService {
     }
 
     private String guessIntent(String msg) {
-        if (msg.contains("订单") || msg.contains("单号") || msg.contains("我的单")) return "ORDER_QUERY";
+        if (msg.contains("订单") || msg.contains("单号") || msg.contains("我的单") || msg.contains("送到哪")) return "ORDER_QUERY";
         if (msg.contains("催") || msg.contains("快点") || msg.contains("多久")) return "URGE";
         if (msg.contains("退") || msg.contains("取消")) return "REFUND";
         if (msg.contains("优惠券") || msg.contains("红包")) return "COUPON";
         return "OTHER";
     }
 
-    /* ---------- 每日推荐（含理由回填） ---------- */
+    /* ---------- 每日推荐（含 AI 推荐理由回填） ---------- */
 
+    @SuppressWarnings("unchecked")
     public Map<String, Object> dailyRecommend(Long userId, Double lng, Double lat) {
-        // 缓存（非登录用户不缓存，确保无状态）
-        // 坐标精度保留 2 位（约 1km），避免 GPS 微小抖动造成缓存碎片
-        String lngKey = lng != null ? String.format("%.2f", lng) : "0";
-        String latKey = lat != null ? String.format("%.2f", lat) : "0";
+        String lngKey = lng != null ? String.format(Locale.ROOT, "%.2f", lng) : "0";
+        String latKey = lat != null ? String.format(Locale.ROOT, "%.2f", lat) : "0";
         String cacheKey = userId != null
                 ? "ai:daily:" + userId + ":" + LocalDate.now() + ":" + timeSlot()
                   + ":" + lngKey + ":" + latKey
@@ -186,76 +366,104 @@ public class AiService {
             String cached = redis.opsForValue().get(cacheKey);
             if (cached != null) {
                 try {
-                    return new com.fasterxml.jackson.databind.ObjectMapper().readValue(cached, Map.class);
+                    return objectMapper.readValue(cached, Map.class);
                 } catch (Exception ignore) { }
             }
         }
 
         List<Map<String, Object>> candidates = recommendService.dailyRecommend(userId, lng, lat);
 
-        // 组装 AI 请求（带用户画像）
-        List<Map<String, Object>> aiCandidates = new ArrayList<>();
-        for (Map<String, Object> c : candidates) {
-            Map<String, Object> ac = new HashMap<>();
-            ac.put("dishId",       c.get("dishId"));
-            ac.put("dishName",     c.get("dishName"));
+        // 精简候选与用户画像送给 LLM 生成推荐理由
+        List<Map<String, Object>> slimCandidates = new ArrayList<>();
+        for (int i = 0; i < Math.min(candidates.size(), 10); i++) {
+            Map<String, Object> c = candidates.get(i);
+            Map<String, Object> ac = new LinkedHashMap<>();
+            ac.put("dishId", c.get("dishId"));
+            ac.put("dishName", c.get("dishName"));
             ac.put("merchantName", c.get("merchantName"));
-            ac.put("price",        c.get("price"));
-            ac.put("score",        c.get("score"));
-            ac.put("source",       c.get("source"));   // HOT/ITEMCF/USERCF/TAG/GEO
-            ac.put("ctr",          c.get("ctr"));
-            aiCandidates.add(ac);
+            ac.put("source", c.get("source"));
+            ac.put("ctr", c.get("ctr"));
+            slimCandidates.add(ac);
         }
 
-        // 读用户画像（Top 10 偏好标签）
-        Map<Object, Object> rawProfile = userId != null
-                ? redis.opsForHash().entries("user:profile:" + userId)
-                : java.util.Collections.emptyMap();
-        Map<String, Double> userProfile = new HashMap<>();
-        if (rawProfile != null) {
-            rawProfile.forEach((k, v) -> {
-                try { userProfile.put(String.valueOf(k), Double.parseDouble(String.valueOf(v))); }
-                catch (NumberFormatException ignore) { }
-            });
-        }
+        Map<String, Double> slimProfile = topProfileTags(userId);
+        Map<String, Object> userMsg = new LinkedHashMap<>();
+        userMsg.put("candidates", slimCandidates);
+        userMsg.put("userProfile", slimProfile);
+        userMsg.put("context", Map.of("weekday", weekday(), "timeSlot", timeSlot()));
 
-        Map<String, Object> payload = new HashMap<>();
-        payload.put("userId",      userId);
-        payload.put("candidates",  aiCandidates);
-        payload.put("userProfile", userProfile);
-        payload.put("context",     Map.of("weekday", weekday(), "timeSlot", timeSlot()));
-
-        AiClient.AiResp resp = aiClient.recommend(payload);
         Map<Long, String> reasons = new HashMap<>();
-        if (!resp.degraded && resp.data != null && resp.data.has("items")) {
-            for (JsonNode item : resp.data.get("items")) {
-                if (item.has("dishId") && item.has("reason")) {
-                    reasons.put(item.get("dishId").asLong(), item.get("reason").asText());
+        boolean degraded = false;
+        if (!slimCandidates.isEmpty()) {
+            try {
+                String raw = llmGateway.chat(List.of(
+                        Map.of("role", "system", "content", AiPrompts.RECOMMEND_SYSTEM),
+                        Map.of("role", "user", "content", toJsonQuietly(userMsg))
+                ), false, 0.7, 600);
+                JsonNode parsed = llmGateway.parseJson(raw);
+                JsonNode arr = parsed;
+                if (parsed.isObject()) {
+                    if (parsed.has("items")) arr = parsed.get("items");
+                    else if (parsed.has("reasons")) arr = parsed.get("reasons");
+                    else if (parsed.has("data")) arr = parsed.get("data");
                 }
+                if (arr != null && arr.isArray()) {
+                    for (JsonNode item : arr) {
+                        if (item.has("dishId") && item.has("reason")) {
+                            reasons.put(item.get("dishId").asLong(), item.get("reason").asText());
+                        }
+                    }
+                } else {
+                    degraded = true;
+                }
+            } catch (Exception e) {
+                log.warn("[AI] 推荐理由生成降级：{}", e.getMessage());
+                degraded = true;
             }
         }
+
         for (Map<String, Object> c : candidates) {
             String reason = reasons.get(((Number) c.get("dishId")).longValue());
             if (reason != null && !reason.isBlank()) c.put("reason", reason);
         }
 
         Map<String, Object> result = new HashMap<>();
-        result.put("items",    candidates);
-        result.put("degraded", resp.degraded);
+        result.put("items", candidates);
+        result.put("degraded", degraded);
         if (cacheKey != null) {
             try {
                 redis.opsForValue().set(cacheKey,
-                        new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(result),
-                        java.time.Duration.ofHours(2));   // 2h，与 timeSlot 对齐
+                        objectMapper.writeValueAsString(result),
+                        java.time.Duration.ofHours(2));
             } catch (Exception ignore) { }
         }
         return result;
     }
 
-    /**
-     * 冷启动画像初始化：新用户注册后调用，根据口味偏好写入 user:profile:{userId}。
-     * tags 由前端口味问卷传入（如 ["辣", "川菜", "快餐"]）。
-     */
+    private Map<String, Double> topProfileTags(Long userId) {
+        if (userId == null) return Map.of();
+        Map<Object, Object> raw = redis.opsForHash().entries("user:profile:" + userId);
+        if (raw == null || raw.isEmpty()) return Map.of();
+        return raw.entrySet().stream()
+                .filter(e -> !String.valueOf(e.getKey()).startsWith("cat:"))
+                .map(e -> {
+                    try {
+                        return Map.entry(String.valueOf(e.getKey()), Double.parseDouble(String.valueOf(e.getValue())));
+                    } catch (NumberFormatException ex) {
+                        return null;
+                    }
+                })
+                .filter(Objects::nonNull)
+                .sorted((a, b) -> Double.compare(b.getValue(), a.getValue()))
+                .limit(10)
+                .collect(java.util.stream.Collectors.toMap(
+                        Map.Entry::getKey,
+                        e -> Math.round(e.getValue() * 100.0) / 100.0,
+                        (a, b) -> a,
+                        LinkedHashMap::new));
+    }
+
+    /** 冷启动画像初始化：新用户口味问卷同时写入持久偏好 user:pref 与即时画像 user:profile */
     public void initUserProfile(Long userId, List<String> tags) {
         if (userId == null || tags == null || tags.isEmpty()) return;
         Map<String, String> profile = new HashMap<>();
@@ -266,27 +474,20 @@ public class AiService {
             }
         }
         if (profile.isEmpty()) return;
+        String prefKey = "user:pref:" + userId;
+        redis.delete(prefKey);
+        redis.opsForHash().putAll(prefKey, profile);
+        redis.expire(prefKey, java.time.Duration.ofDays(30));
+
         String key = "user:profile:" + userId;
         redis.opsForHash().putAll(key, profile);
-        redis.expire(key, java.time.Duration.ofDays(7));   // 新用户画像，冷启动权重保留7天
+        redis.expire(key, java.time.Duration.ofDays(7));
         log.info("冷启动画像初始化 userId={} tags={}", userId, tags);
     }
 
-    /**
-     * 推荐系统整体运行指标（转发 Python 侧 behavior/stats）。
-     * 管理端监控仪表板使用。
-     */
+    /** 推荐系统整体运行指标（管理端监控仪表板使用） */
     public Map<String, Object> recommendStats() {
-        AiClient.AiResp resp = aiClient.recommendStats();
-        if (resp.degraded || resp.data == null) {
-            return Map.of("error", "AI 服务不可达", "degraded", true);
-        }
-        try {
-            return new com.fasterxml.jackson.databind.ObjectMapper()
-                    .convertValue(resp.data, Map.class);
-        } catch (Exception e) {
-            return Map.of("error", e.getMessage(), "degraded", true);
-        }
+        return behaviorStatsService.recommendStats();
     }
 
     private String weekday() {
@@ -307,7 +508,6 @@ public class AiService {
 
     /* ---------- 评论情感分析 ---------- */
 
-    /** 异步触发情感分析（评价提交后调用） */
     @org.springframework.scheduling.annotation.Async
     public void analyzeSentimentAsync(Long reviewId) {
         analyzeSentiment(reviewId);
@@ -316,17 +516,21 @@ public class AiService {
     public void analyzeSentiment(Long reviewId) {
         Review r = reviewMapper.selectById(reviewId);
         if (r == null || r.getContent() == null || r.getContent().isBlank()) return;
-        AiClient.AiResp resp = aiClient.sentiment(String.valueOf(reviewId), r.getContent());
-        if (resp.degraded || resp.data == null) return;
         try {
-            if (resp.data.has("sentiment")) {
-                r.setSentiment(resp.data.get("sentiment").asText());
-                r.setSentimentScore(resp.data.has("score")
-                        ? java.math.BigDecimal.valueOf(resp.data.get("score").asDouble()) : null);
+            String content = r.getContent();
+            String raw = llmGateway.chat(List.of(
+                    Map.of("role", "system", "content", AiPrompts.SENTIMENT_SYSTEM.replace("{content}", content)),
+                    Map.of("role", "user", "content", content)
+            ), true, 0.2, 100);
+            JsonNode node = llmGateway.parseJson(raw);
+            if (node != null && node.has("sentiment")) {
+                r.setSentiment(node.get("sentiment").asText("NEU"));
+                r.setSentimentScore(node.has("score")
+                        ? java.math.BigDecimal.valueOf(node.get("score").asDouble(0.5)) : null);
                 reviewMapper.updateById(r);
             }
         } catch (Exception e) {
-            log.warn("sentiment parse error: {}", e.getMessage());
+            log.warn("sentiment analyze error: {}", e.getMessage());
         }
     }
 
@@ -361,7 +565,7 @@ public class AiService {
         return Map.of("items", result);
     }
 
-    /** 简单预测：近7天均值 × 星期因子 × 趋势（clamp 0.8~1.2） */
+    /** 简单预测：近7天均值 × 趋势（clamp 0.8~1.2） */
     private int simpleForecast(List<DishSalesDaily> sales) {
         if (sales.isEmpty()) return 0;
         if (sales.size() < 7) {
@@ -372,5 +576,13 @@ public class AiService {
         double prev = qty.subList(qty.size() - 14, qty.size() - 7).stream().mapToDouble(Integer::doubleValue).average().orElse(base);
         double trend = prev == 0 ? 1.0 : Math.max(0.8, Math.min(1.2, base / prev));
         return (int) Math.round(base * trend);
+    }
+
+    private String toJsonQuietly(Object obj) {
+        try {
+            return objectMapper.writeValueAsString(obj);
+        } catch (Exception e) {
+            return String.valueOf(obj);
+        }
     }
 }

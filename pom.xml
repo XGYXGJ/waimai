@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.waimai</groupId>
+    <artifactId>waimai-parent</artifactId>
+    <version>1.0.0</version>
+    <packaging>pom</packaging>
+    <name>waimai-parent</name>
+    <description>多端智能外卖点餐平台</description>
+
+    <modules>
+        <module>waimai-ai-tool</module>
+        <module>waimai-server</module>
+    </modules>
+
+    <properties>
+        <java.version>17</java.version>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <!-- 本 pom 只定义模块结构，具体依赖由各子模块自己管理 -->
+</project>

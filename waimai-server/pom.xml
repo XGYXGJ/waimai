@@ -86,6 +86,12 @@
       <artifactId>lombok</artifactId>
       <optional>true</optional>
     </dependency>
+    <!-- AI 工具系统 -->
+    <dependency>
+      <groupId>com.waimai</groupId>
+      <artifactId>waimai-ai-tool</artifactId>
+      <version>1.0.0</version>
+    </dependency>
   </dependencies>
 
   <build>

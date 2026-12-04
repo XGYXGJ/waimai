@@ -2,6 +2,7 @@ package com.waimai.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.waimai.client.PaymentClient;
 import com.waimai.common.exception.BizException;
 import com.waimai.common.result.ResultCode;
 import com.waimai.common.util.GeoUtil;
@@ -56,6 +57,7 @@ public class OrderService {
     private final NotificationService notificationService;
     private final WsPusher wsPusher;
     private final OrderNoUtil orderNoUtil;
+    private final PaymentClient paymentClient;
     private final StringRedisTemplate redis;
     private final RabbitTemplate rabbitTemplate;
 
@@ -639,13 +641,21 @@ public class OrderService {
             "if s < tonumber(ARGV[1]) then return -1 end " +
             "redis.call('DECRBY', KEYS[1], ARGV[1]) return 0", Long.class);
 
+    /** 库存回补 Lua：仅当缓存 Key 存在时自增，避免未缓存/已过期时凭空建出一个只有回补量的脏 Key */
+    private static final DefaultRedisScript<Long> RESTORE_STOCK_SCRIPT = new DefaultRedisScript<>(
+            "if redis.call('EXISTS', KEYS[1]) == 1 then " +
+            "  return redis.call('INCRBY', KEYS[1], ARGV[1]) " +
+            "end " +
+            "return -1", Long.class);
+
     private long deductStock(long dishId, int qty) {
         String key = "dish:stock:" + dishId;
         Long r = redis.execute(STOCK_SCRIPT, List.of(key), String.valueOf(qty));
         if (r != null && r == -2) {
             Dish d = dishMapper.selectById(dishId);
             if (d == null) return -1;
-            redis.opsForValue().set(key, String.valueOf(d.getStock()));
+            // 用 setIfAbsent 避免并发冷加载时后到请求覆盖先到请求扣减后的库存
+            redis.opsForValue().setIfAbsent(key, String.valueOf(d.getStock()));
             r = redis.execute(STOCK_SCRIPT, List.of(key), String.valueOf(qty));
         }
         if (r != null && r == 0) {
@@ -657,7 +667,7 @@ public class OrderService {
                     .ge("stock", qty));
             if (affected == 0) {
                 // DB 库存已不足（Redis 与 DB 出现偏差），回补 Redis 并返回失败
-                redis.opsForValue().increment("dish:stock:" + dishId, qty);
+                redis.execute(RESTORE_STOCK_SCRIPT, List.of(key), String.valueOf(qty));
                 log.warn("[Stock] DB stock insufficient after Redis deduct, dishId={}, qty={}", dishId, qty);
                 return -1;
             }
@@ -666,13 +676,12 @@ public class OrderService {
     }
 
     public void restoreStock(long dishId, int qty) {
-        // Redis + DB 双写，保证一致性
-        redis.opsForValue().increment("dish:stock:" + dishId, qty);
-        // DB 同步（非事务场景，用 MyBatis Plus 条件更新，库存不超过原始值）
+        // 先回补 DB，再仅在缓存存在时增量回补 Redis（避免缓存缺失时被误写成 qty）
         dishMapper.update(null,
             new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Dish>()
                 .setSql("stock = stock + " + qty)
                 .eq("id", dishId));
+        redis.execute(RESTORE_STOCK_SCRIPT, List.of("dish:stock:" + dishId), String.valueOf(qty));
     }
 
     /** 取消/拒单/退款统一回滚：回补库存 + 释放优惠券 */
@@ -719,7 +728,7 @@ public class OrderService {
     }
 
     /**
-     * 退款落库：订单迁移到 REFUNDED 后，把 SUCCESS 支付单置为 REFUNDED（幂等，重复调用无副作用）。
+     * 退款落库：订单迁移到 REFUNDED 后，通过 {@link PaymentClient#refund} 发起渠道退款并更新支付单（幂等）。
      * 无 SUCCESS 支付单时静默返回（兼容历史订单）。
      */
     private void markPaymentRefunded(Long orderId) {
@@ -729,8 +738,13 @@ public class OrderService {
                 .orderByDesc("id")
                 .last("LIMIT 1"));
         if (p == null || "REFUNDED".equals(p.getStatus())) return;
+        PaymentClient.RefundResult res = paymentClient.refund(p);
+        if (res == null || !res.success()) {
+            String msg = res == null ? "网关未返回结果" : res.message();
+            throw new BizException("支付网关退款失败：" + msg);
+        }
         p.setStatus("REFUNDED");
-        p.setRefundNo("RF" + p.getTradeNo());
+        p.setRefundNo(res.refundNo());
         p.setRefundAmount(p.getAmount());
         p.setRefundTime(LocalDateTime.now());
         paymentMapper.updateById(p);
