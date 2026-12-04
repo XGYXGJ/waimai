@@ -1,0 +1,33 @@
+spring:
+  application:
+    name: waimai-ai-tool
+
+  # 数据源配置
+  datasource:
+    url: jdbc:mysql://localhost:3306/waimai?useSSL=false&serverTimezone=Asia/Shanghai
+    username: root
+    password: ${MYSQL_PASSWORD:waimai123}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  # Redis 配置
+  redis:
+    host: localhost
+    port: 6379
+    timeout: 10000ms
+    database: 0
+
+# MyBatis Plus 配置
+mybatis-plus:
+  mapper-locations: classpath*:mapper/*.xml
+  type-aliases-package: com.waimai.ai.tool.entity
+  configuration:
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+    map-underscore-to-camel-case: true
+
+# Logging
+logging:
+  level:
+    root: INFO
+    com.waimai.ai.tool: DEBUG
+  pattern:
+    console: "%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"

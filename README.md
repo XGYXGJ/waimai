@@ -7,9 +7,10 @@
 
 ```
 waimai/
+├─ pom.xml                   # Maven 多模块父工程（waimai-ai-tool + waimai-server）
 ├─ sql/waimai.sql            # 建库建表 + 初始数据
-├─ waimai-server/            # Spring Boot 后端 (8080)
-├─ waimai-ai/                # Python FastAPI AI 服务 (8000)
+├─ waimai-ai-tool/           # AI 可调用业务工具框架（12 个业务工具 + 卡片 DTO + 审计）
+├─ waimai-server/            # Spring Boot 后端（含内置 Java AI 模型池、Function Calling、UserCF）
 ├─ waimai-web/               # 前端 monorepo (npm workspaces)
 │  ├─ packages/shared/       # 四端共享：request/ws/工具
 │  └─ apps/
@@ -17,7 +18,7 @@ waimai/
 │     ├─ rider-h5/           # 骑手端   http://localhost:5174
 │     ├─ merchant-web/       # 商户端   http://localhost:5175
 │     └─ admin-web/          # 管理端   http://localhost:5176
-├─ docker-compose.yml        # 一键部署 (mysql/redis/rabbitmq/server/ai/nginx)
+├─ docker-compose.yml        # 一键部署 (mysql/redis/rabbitmq/server/nginx)
 └─ nginx.conf
 ```
 
@@ -32,14 +33,19 @@ waimai/
 | 05 | [工作计划.yaml](docs/05-工作计划.yaml) | 五阶段推进计划与验收标准 |
 | 06 | [前端设计](docs/06-前端设计.md) | 四端 Vue monorepo 设计说明 |
 | 07 | [示例数据说明](docs/07-示例数据说明.md) | 海珠版/北京版两套演示数据与回归命令 |
+| 08 | [AI 工具系统架构设计](docs/08-AI工具系统架构设计.md) | 🆕 AI 可调用业务工具系统：DDD 分层/工具注册/卡片化交互 |
+| 09 | [AI 工具系统技术实现](docs/09-AI工具系统技术实现.md) | 🆕 核心代码实现：注解/执行引擎/前端集成/数据库设计 |
+| 10 | [AI 工具系统快速开始](docs/10-AI工具系统快速开始.md) | 🆕 30 分钟上手指南：示例代码/常见场景/调试技巧 |
+| - | [AI 工具系统索引](docs/AI工具系统索引.md) | 📚 AI 工具系统文档导航与核心概念速览 |
 | 归档 | [docs/归档/](docs/归档/README.md) | MCP 工具、RuoYi 决策、旧检查报告等（压缩合并，原文 git 历史可查） |
 
 ## 快速启动（开发模式）
 
-### 1. 中间件（Redis / RabbitMQ / AI 由后端自动启停）
+### 1. 中间件（Redis / RabbitMQ 由后端自动启停）
 只要本机有可用的 MySQL（开发环境连 `localhost:3306`，见 `application-dev.yml`）并已导入建表脚本，
-Redis、RabbitMQ、AI 服务**都不用手动启动**：后端启动时会自动 `docker compose up -d --no-deps` 拉起这三个容器，
-后端关闭时自动 `docker compose stop` 停掉（前提是本机 Docker Desktop 已在运行）。
+Redis 和 RabbitMQ **都不用手动启动**：后端启动时会自动 `docker compose up -d --no-deps` 拉起这两个容器，
+后端关闭时自动 `docker compose stop` 停掉（前提是本机 Docker Desktop 已在运行）。AI 大模型调用、
+Function Calling 工具编排与 UserCF 批处理均已内置在 Java 后端，无需额外启动 Python 服务。
 
 如需用容器里的 MySQL，或想手动准备中间件：
 ```bash
@@ -55,9 +61,9 @@ cd waimai-server && mvn spring-boot:run   # 本机需 Maven
 ```
 
 **在 IDEA 里 Run 一次 `WaimaiApplication`，整套系统就都起来了**：后端会依次
-① 自动拉起 Redis / RabbitMQ / AI 三个 docker 容器，并等到 AI 的 `/health` 就绪；
+① 自动拉起 Redis / RabbitMQ 两个 docker 容器并等待就绪；
 ② 自动拉起四端前端 Vite dev server（5173~5176）。
-点 Stop 关闭后端时，四端前端与这三个容器会一起被停掉 —— 无需手动执行下面的第 3、4 步。
+点 Stop 关闭后端时，四端前端与这两个容器会一起被停掉 —— 无需手动执行下面的第 3 步。
 
 - 前端自动启停开关：`application.yml` 的 `waimai.frontend.auto-start`
 - docker 依赖自动启停开关：`application.yml` 的 `waimai.deps.*`（`auto-start` / `services` /
@@ -96,19 +102,7 @@ cd waimai-server && mvn spring-boot:run   # 本机需 Maven
 
 首次启动自动创建演示数据（详见下方账号表）。
 
-### 3. AI 服务（默认由后端自动启动，通常无需手动执行）
-后端启动时会自动 `docker compose up -d --no-deps ai`，并轮询 `http://localhost:8000/health` 直到就绪
-（默认最多等 120 秒，超时只在日志里告警，不影响主业务）。
-
-只有在**本地用 Python 直接调试 AI**（改 `waimai-ai` 代码想热重载）时才需要手动跑：先把
-`application.yml` 的 `waimai.deps.auto-start` 置为 `false`，再执行
-```bash
-cd waimai-ai
-pip install -r requirements.txt
-uvicorn app.main:app --port 8000
-```
-
-### 4. 前端（可选，通常无需手动启动）
+### 3. 前端（可选，通常无需手动启动）
 默认由后端自动拉起；如需手动启动或独立调试前端：
 ```bash
 cd waimai-web

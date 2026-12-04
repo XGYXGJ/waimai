@@ -41,7 +41,9 @@ public class WebConfig implements WebMvcConfigurer {
                         // 认证（无需登录）
                         "/api/auth/login", "/api/auth/register", "/api/auth/refresh",
                         // 通用
-                        "/api/common/config/map", "/api/common/health");
+                        "/api/common/config/map", "/api/common/health",
+                        // AI 工具系统（AI 服务内部调用，不带用户 JWT，权限由 ToolExecutor 校验）
+                        "/api/ai-tools/**");
         // 其余公开浏览接口（商家详情、推荐、评价等）通过 @PublicApi 注解标记，
         // 由 AuthInterceptor 在方法级判断，避免用宽泛通配符误伤需登录的接口。
     }

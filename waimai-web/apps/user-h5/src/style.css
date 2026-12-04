@@ -1,35 +1,50 @@
 /**
- * 用户端全局样式与设计 token
+ * 用户端全局设计系统（Apple SwiftUI / HIG + dickwu/apple-design-skill 规范）
  *
- * 依据：refactoring-ui（视觉层次与间距尺度）、Vant 4 主题定制（CSS 变量）、
- *      impeccable craft-floor（对比度、阴影须带偏移、不用 emoji 代替图标）
- *
- * 约定：组件内一律引用 var(--wm-*)，不再写死颜色、间距、圆角与阴影。
+ * 核心原则：
+ * 1. Clarity（清晰层级）：SF Pro / PingFang SC 动态字阶、强对比主标题 + 克制次级元数据、价格等宽数字
+ * 2. Deference（内容优先）：#F2F2F7 系统分组底色托起纯白 18px 连续圆角卡片、0.5px 细发丝分隔线
+ * 3. Depth（通透纵深）：半透明高斯模糊材质（Material）、轻柔环境阴影、SwiftUI 阻尼按压反馈
+ * 4. Touch（触控友好）：所有核心交互目标 >= 44px，桌面端自动居中适配多列卡片栅格
  */
 :root {
-  /* ---------- 品牌色阶（暖橙）---------- */
-  --wm-primary: #ff6034;
-  --wm-primary-dark: #e64d22;
-  --wm-primary-light: #ff8a3d;
-  --wm-primary-50: #fff5f0;
-  --wm-primary-100: #ffe6da;
-  --wm-primary-200: #ffcbb4;
+  /* ---------- Apple 语义品牌色（融合外卖暖红/暖橙活力）---------- */
+  --wm-primary: #ff3b30;
+  --wm-primary-dark: #d92d20;
+  --wm-primary-light: #ff6961;
+  --wm-primary-50: #fff2f0;
+  --wm-primary-100: #ffe1dc;
+  --wm-primary-200: #ffc6bc;
 
-  /* ---------- 中性色（次要文字保持 4.5:1 对比度）---------- */
-  --wm-text-1: #1a1a1a;
-  --wm-text-2: #4d4d4d;
-  --wm-text-3: #737373;
-  --wm-text-4: #a6a6a6;
-  --wm-bg-page: #f5f6f8;
-  --wm-bg-card: #ffffff;
-  --wm-border: #ebedf0;
+  /* 辅助暖琥珀（评分、口碑胶囊、吃货券） */
+  --wm-amber: #ff8a00;
+  --wm-amber-bg: #fff5e6;
+  --wm-amber-text: #b85d00;
+  --wm-mint-bg: #eef9f2;
+  --wm-mint-text: #1b7f4c;
 
-  /* ---------- 语义色 ---------- */
-  --wm-success: #07c160;
-  --wm-warning: #ff976a;
-  --wm-danger: #ee0a24;
+  /* ---------- Apple iOS 系统色阶（Light Mode）---------- */
+  --wm-text-1: #1c1c1e;                  /* label */
+  --wm-text-2: #3c3c43;                  /* secondaryLabel 强化 */
+  --wm-text-3: rgba(60, 60, 67, 0.68);   /* secondaryLabel */
+  --wm-text-4: rgba(60, 60, 67, 0.42);   /* tertiaryLabel */
 
-  /* ---------- 间距刻度（4 的倍数）---------- */
+  --wm-bg-page: #f2f2f7;                 /* systemGroupedBackground */
+  --wm-bg-card: #ffffff;                 /* secondarySystemGroupedBackground */
+  --wm-bg-fill: rgba(118, 118, 128, 0.10); /* systemFill */
+  --wm-border: rgba(60, 60, 67, 0.10);   /* separator */
+  --wm-hairline: rgba(60, 60, 67, 0.08);
+
+  /* ---------- Apple 半透明毛玻璃材质（Material）---------- */
+  --wm-material-bg: rgba(255, 255, 255, 0.84);
+  --wm-material-blur: saturate(180%) blur(20px);
+
+  /* ---------- 语义色（Apple System Colors）---------- */
+  --wm-success: #34c759;
+  --wm-warning: #ff9500;
+  --wm-danger: #ff3b30;
+
+  /* ---------- 间距刻度（4pt 网格）---------- */
   --wm-space-1: 4px;
   --wm-space-2: 8px;
   --wm-space-3: 12px;
@@ -38,20 +53,21 @@
   --wm-space-6: 24px;
   --wm-space-8: 32px;
 
-  /* ---------- 圆角 ---------- */
-  --wm-radius-sm: 6px;
-  --wm-radius-md: 10px;
-  --wm-radius-lg: 14px;
+  /* ---------- Apple 连续圆角体系 ---------- */
+  --wm-radius-xs: 6px;
+  --wm-radius-sm: 8px;
+  --wm-radius-md: 12px;
+  --wm-radius-lg: 16px;
   --wm-radius-xl: 20px;
   --wm-radius-full: 999px;
 
-  /* ---------- 阴影：一律带偏移 + 柔和模糊，不用零偏移彩色光晕 ---------- */
-  --wm-shadow-1: 0 1px 3px rgba(24, 24, 32, 0.06);
-  --wm-shadow-2: 0 4px 12px rgba(24, 24, 32, 0.08);
-  --wm-shadow-3: 0 8px 24px rgba(24, 24, 32, 0.12);
-  --wm-shadow-primary: 0 6px 16px rgba(255, 96, 52, 0.28);
+  /* ---------- 克制环境阴影 ---------- */
+  --wm-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.03), 0 4px 12px rgba(0, 0, 0, 0.04);
+  --wm-shadow-2: 0 4px 16px rgba(0, 0, 0, 0.07);
+  --wm-shadow-3: 0 10px 28px rgba(0, 0, 0, 0.11);
+  --wm-shadow-primary: 0 6px 18px rgba(255, 59, 48, 0.26);
 
-  /* ---------- 字号与行高 ---------- */
+  /* ---------- SF / PingFang 字体层级 ---------- */
   --wm-font-xs: 11px;
   --wm-font-sm: 12px;
   --wm-font-md: 14px;
@@ -59,17 +75,18 @@
   --wm-font-xl: 18px;
   --wm-font-2xl: 22px;
   --wm-leading-tight: 1.25;
-  --wm-leading-normal: 1.5;
+  --wm-leading-normal: 1.48;
 
-  /* ---------- 触控目标下限（移动端可点区域）---------- */
+  /* ---------- SwiftUI 弹簧缓动与触控热区 ---------- */
+  --wm-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --wm-tap-min: 44px;
 
-  /* ---------- Vant 4 主题变量映射：改这里，全端组件跟随 ---------- */
+  /* ---------- Vant 4 深度映射到 Apple HIG 变量 ---------- */
   --van-primary-color: var(--wm-primary);
   --van-success-color: var(--wm-success);
   --van-danger-color: var(--wm-danger);
   --van-warning-color: var(--wm-warning);
-  --van-text-color: var(--wm-text-2);
+  --van-text-color: var(--wm-text-1);
   --van-text-color-2: var(--wm-text-3);
   --van-text-color-3: var(--wm-text-4);
   --van-background: var(--wm-bg-page);
@@ -78,11 +95,19 @@
   --van-radius-md: var(--wm-radius-md);
   --van-radius-lg: var(--wm-radius-lg);
   --van-cell-font-size: var(--wm-font-md);
+  --van-cell-vertical-padding: 13px;
+  --van-nav-bar-background: var(--wm-material-bg);
+  --van-nav-bar-title-font-size: 16px;
+  --van-nav-bar-title-text-color: var(--wm-text-1);
+  --van-nav-bar-icon-color: var(--wm-text-1);
+  --van-tabbar-background: var(--wm-material-bg);
   --van-tabbar-item-active-color: var(--wm-primary);
-  --van-tabbar-item-font-size: var(--wm-font-sm);
+  --van-tabbar-item-text-color: rgba(60, 60, 67, 0.6);
+  --van-tabbar-item-font-size: 11px;
   --van-empty-description-color: var(--wm-text-4);
+  --van-button-round-radius: 999px;
 
-  /* 兼容早期变量名，后续逐步迁移 */
+  /* 兼容早期变量名 */
   --waimai-primary: var(--wm-primary);
   --waimai-bg: var(--wm-bg-page);
 }
@@ -91,100 +116,115 @@
   margin: 0;
   padding: 0;
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', 'PingFang SC',
-    'Microsoft YaHei', sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display',
+    'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue', sans-serif;
   background: var(--wm-bg-page);
-  color: var(--wm-text-2);
+  color: var(--wm-text-1);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
 }
 
-/* 页面容器：底部为 tabbar（50px）与安全区留白 */
-.page {
-  min-height: 100vh;
-  padding-bottom: calc(50px + env(safe-area-inset-bottom));
+/* Apple 毛玻璃顶部导航栏全局增强 */
+.van-nav-bar {
+  backdrop-filter: var(--wm-material-blur);
+  -webkit-backdrop-filter: var(--wm-material-blur);
 }
 
-/* 键盘焦点可见，颜色取自调色板 */
+.van-nav-bar::after {
+  border-bottom-color: var(--wm-hairline) !important;
+}
+
+.van-nav-bar__title {
+  font-weight: 600 !important;
+  letter-spacing: -0.015em;
+}
+
+/* Apple 分组列表 Inset Grouped 增强 */
+.van-cell-group--inset {
+  border-radius: var(--wm-radius-lg) !important;
+  box-shadow: var(--wm-shadow-1);
+  border: 0.5px solid var(--wm-hairline);
+  overflow: hidden;
+}
+
+/* Apple 毛玻璃底部导航栏 */
+.van-tabbar {
+  backdrop-filter: var(--wm-material-blur);
+  -webkit-backdrop-filter: var(--wm-material-blur);
+  border-top: 0.5px solid var(--wm-border);
+}
+
+.van-tabbar::after {
+  display: none;
+}
+
+/* 通用页面底边距（避开 Tabbar 与安全区） */
+.page {
+  min-height: 100vh;
+  padding-bottom: calc(64px + env(safe-area-inset-bottom));
+}
+
 :focus-visible {
   outline: 2px solid var(--wm-primary);
   outline-offset: 2px;
+}
+
+/* SwiftUI 触感按压通用类 */
+.pressable {
+  transition: transform 0.18s var(--wm-spring), box-shadow 0.2s ease, opacity 0.15s ease;
+}
+.pressable:active {
+  transform: scale(0.975);
 }
 
 .primary-text {
   color: var(--wm-primary);
 }
 
-/* 价格：统一货币前缀、字重与等宽数字，避免各页各写一套 */
+/* 等宽数字价格（tabular-nums） */
 .price {
   color: var(--wm-primary);
-  font-weight: 600;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
 }
 
 .price::before {
   content: '¥';
   font-size: 0.72em;
+  font-weight: 600;
   margin-right: 1px;
 }
 
-/* ========== 响应式桌面布局（>= 768px） ========== */
+/* 隐藏横向滚动条，保留流畅惯性滚动 */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* ========== 响应式桌面端布局（>= 768px） ========== */
 @media (min-width: 768px) {
-  #app,
-  .home {
-    max-width: 1200px;
+  #app {
+    max-width: 1120px;
     margin-left: auto;
     margin-right: auto;
     width: 100%;
   }
 
-  .m-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
-  }
-
-  .rec-scroll {
-    display: flex;
-    flex-wrap: wrap;
-    overflow-x: visible;
-    gap: 12px;
-  }
-
-  .rec-scroll > * {
-    width: calc(33.33% - 8px);
-    flex: 0 0 calc(33.33% - 8px);
-  }
-
-  .hero {
-    padding: 32px 24px 24px;
-  }
-
-  .hero-search :deep(.van-search),
-  .hero-search :deep(.van-search__content) {
-    max-width: 600px;
-    margin: 0 auto;
-  }
-
-  .cats {
-    flex-wrap: wrap;
-    overflow-x: visible;
-    gap: 12px;
-  }
-
-  .m-card {
-    cursor: pointer;
-    transition: box-shadow 0.2s ease;
-  }
-
-  .m-card:hover {
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
-  }
-
-  .section {
-    margin: 16px 24px 0;
+  .van-tabbar {
+    max-width: 1120px;
+    left: 50% !important;
+    transform: translateX(-50%);
+    border-radius: 20px 20px 0 0;
+    border-left: 0.5px solid var(--wm-border);
+    border-right: 0.5px solid var(--wm-border);
   }
 }

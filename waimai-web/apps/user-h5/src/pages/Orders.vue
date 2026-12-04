@@ -44,9 +44,9 @@
         <div class="order-foot">
           <span class="price">{{ money(o.payAmount) }}</span>
           <div class="actions">
-            <van-button v-if="o.status === 'PENDING_PAYMENT'" size="small" type="primary" color="var(--wm-primary)" @click.stop="goPay(o.id)">去支付</van-button>
-            <van-button v-if="o.status === 'DELIVERING'" size="small" type="primary" color="var(--wm-primary)" @click.stop="goTrack(o.id)">追踪骑手</van-button>
-            <van-button v-if="o.status === 'DELIVERED' && !o.reviewed" size="small" @click.stop="goReview(o.id)">评价</van-button>
+            <van-button v-if="o.status === 'PENDING_PAYMENT'" size="small" round type="primary" color="var(--wm-primary)" @click.stop="goPay(o.id)">去支付</van-button>
+            <van-button v-if="o.status === 'DELIVERING'" size="small" round type="primary" color="var(--wm-primary)" @click.stop="goTrack(o.id)">追踪骑手</van-button>
+            <van-button v-if="o.status === 'DELIVERED' && !o.reviewed" size="small" round plain @click.stop="goReview(o.id)">评价</van-button>
           </div>
         </div>
       </article>
@@ -173,9 +173,10 @@ function retry() {
 
 /* ---------------- 状态筛选 Tab ---------------- */
 .tabs-shell {
-  margin: var(--wm-space-3);
+  margin: 12px 12px 4px;
   background: var(--wm-bg-card);
-  border-radius: var(--wm-radius-lg);
+  border-radius: 14px;
+  border: 0.5px solid var(--wm-hairline);
   box-shadow: var(--wm-shadow-1);
   overflow: hidden;
 }
@@ -214,16 +215,18 @@ function retry() {
 }
 
 .order-card {
-  margin: var(--wm-space-3);
-  padding: var(--wm-space-4);
+  margin: 10px 12px;
+  padding: 14px 16px;
   background: var(--wm-bg-card);
-  border-radius: var(--wm-radius-lg);
+  border-radius: 18px;
+  border: 0.5px solid var(--wm-hairline);
   box-shadow: var(--wm-shadow-1);
   cursor: pointer;
-  transition: box-shadow 0.18s ease;
+  transition: transform 0.18s var(--wm-spring), box-shadow 0.2s ease;
 }
 
 .order-card:active {
+  transform: scale(0.985);
   box-shadow: var(--wm-shadow-2);
 }
 
@@ -232,8 +235,8 @@ function retry() {
   align-items: center;
   justify-content: space-between;
   gap: var(--wm-space-2);
-  padding-bottom: var(--wm-space-2);
-  border-bottom: 1px solid var(--wm-border);
+  padding-bottom: 10px;
+  border-bottom: 0.5px solid var(--wm-hairline);
   font-size: var(--wm-font-sm);
 }
 
@@ -253,13 +256,16 @@ function retry() {
   color: var(--wm-text-4);
 }
 
-/* 状态：关键信息，用主色 + 圆点提升层级 */
+/* 状态：Apple 柔色胶囊徽标 */
 .status {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  gap: var(--wm-space-1);
-  font-size: var(--wm-font-md);
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: var(--wm-radius-full);
+  background: var(--wm-primary-50);
+  font-size: 12px;
   font-weight: 600;
   color: var(--wm-primary);
 }
@@ -330,8 +336,8 @@ function retry() {
   align-items: center;
   justify-content: space-between;
   gap: var(--wm-space-2);
-  padding-top: var(--wm-space-2);
-  border-top: 1px solid var(--wm-border);
+  padding-top: 10px;
+  border-top: 0.5px solid var(--wm-hairline);
 }
 
 .order-foot .price {

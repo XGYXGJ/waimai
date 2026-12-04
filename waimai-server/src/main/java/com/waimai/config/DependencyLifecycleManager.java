@@ -638,7 +638,7 @@ public class DependencyLifecycleManager {
 
             return new Config(
                     env.getProperty("waimai.deps.auto-start", Boolean.class, Boolean.TRUE),
-                    env.getProperty("waimai.deps.services", "redis,rabbitmq,ai"),
+                    env.getProperty("waimai.deps.services", "redis,rabbitmq"),
                     env.getProperty("waimai.deps.compose-file", ""),
                     env.getProperty("waimai.deps.ai-health-url", aiBaseUrl + "/health"),
                     env.getProperty("waimai.deps.start-timeout-seconds", Long.class, 120L),

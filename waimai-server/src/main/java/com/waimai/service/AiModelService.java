@@ -1,8 +1,8 @@
 package com.waimai.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.waimai.client.AiClient;
+import com.waimai.ai.engine.LlmGateway;
+import com.waimai.ai.engine.LlmModelRegistry;
 import com.waimai.common.exception.BizException;
 import com.waimai.dto.WebDTO;
 import com.waimai.entity.AiModel;
@@ -15,7 +15,7 @@ import java.util.*;
 
 /**
  * AI 模型池管理：增删改查、启停、优先级排序、连通性测试。
- * 配置存于 ai_model 表，AI 服务（FastAPI）按 priority 升序取用并在失败时逐级降级。
+ * 配置存于 ai_model 表，Java 原生 {@link LlmGateway} 按 priority 升序取用并在失败时逐级降级。
  */
 @Slf4j
 @Service
@@ -23,7 +23,8 @@ import java.util.*;
 public class AiModelService {
 
     private final AiModelMapper mapper;
-    private final AiClient aiClient;
+    private final LlmModelRegistry modelRegistry;
+    private final LlmGateway llmGateway;
 
     /** 全部模型（按优先级升序），API Key 脱敏 */
     public List<Map<String, Object>> list() {
@@ -113,157 +114,38 @@ public class AiModelService {
     }
 
     /**
-     * 模型池运行状态（透传 AI 服务）：配置来源、当前生效模型、各模型最近一次调用
-     * 结果与冷却剩余时间。管理端据此展示「现在实际在用哪个模型」。
+     * 模型池运行状态：配置来源、当前生效模型、各模型最近一次调用结果与冷却剩余时间。
+     * 管理端据此展示「现在实际在用哪个模型」。
      */
     public Map<String, Object> status() {
-        AiClient.AiResp resp = aiClient.modelsStatus();
-        Map<String, Object> out = new LinkedHashMap<>();
-        // 注意：这里必须判断「是否等于 200」。之前写成 httpStatus != 0，
-        // 而正常响应就是 200（非 0），导致服务明明是通的也被判成失败，
-        // 管理端顶部就会一直显示「配置来源：AI 服务不可达」，而同一页的「测试」却正常。
-        if (resp.httpStatus != 200 || resp.data == null || !resp.data.isObject()) {
-            out.put("ok", false);
-            out.put("reachable", resp.httpStatus != 0);
-            out.put("message", resp.httpStatus == 0
-                    ? "AI 服务不可达（docker compose up -d ai）"
-                    : "AI 服务返回 HTTP " + resp.httpStatus
-                            + (resp.httpStatus == 404
-                                    ? "：该实例没有 /ai/admin/* 接口，跑的是旧版 waimai-ai，"
-                                            + "请执行 docker compose up -d --build ai"
-                                    : ""));
-            return out;
-        }
-        out.put("ok", true);
-        out.put("reachable", true);
-        out.put("source", text(resp.data, "source"));
-        out.put("mysqlError", text(resp.data, "mysqlError"));
-
-        JsonNode current = resp.data.get("current");
-        if (current != null && current.isObject()) {
-            Map<String, Object> c = new LinkedHashMap<>();
-            c.put("name", text(current, "name"));
-            c.put("provider", text(current, "provider"));
-            c.put("modelId", text(current, "modelId"));
-            out.put("current", c);
-        } else {
-            // 还没成功调用过任何模型
-            out.put("current", null);
-        }
-
-        List<Map<String, Object>> models = new ArrayList<>();
-        JsonNode ms = resp.data.get("models");
-        if (ms != null && ms.isObject()) {
-            ms.fields().forEachRemaining(entry -> {
-                JsonNode v = entry.getValue();
-                Map<String, Object> m = new LinkedHashMap<>();
-                m.put("key", entry.getKey());
-                m.put("name", text(v, "name"));
-                m.put("provider", text(v, "provider"));
-                m.put("modelId", text(v, "modelId"));
-                m.put("ok", v.path("ok").asBoolean(false));
-                m.put("error", text(v, "error"));
-                m.put("cooldownSec", v.path("cooldownSec").asInt(0));
-                m.put("fails", v.path("fails").asInt(0));
-                models.add(m);
-            });
-        }
-        out.put("models", models);
-        return out;
+        return modelRegistry.status();
     }
 
-    /** 配置变更后通知 AI 服务清缓存与失败冷却，让改动立即生效（失败不影响主流程） */
+    /** 配置变更后立即清除本地模型池缓存与失败冷却，让改动即时生效 */
     private void notifyReload() {
-        AiClient.AiResp resp = aiClient.reloadModels();
-        if (resp.httpStatus != 0 && resp.httpStatus != 200) {
-            log.warn("通知 AI 服务刷新模型池失败：HTTP {}", resp.httpStatus);
-        }
+        modelRegistry.invalidate();
     }
 
-    private String text(JsonNode node, String field) {
-        JsonNode v = node == null ? null : node.get(field);
-        return v == null || v.isNull() ? null : v.asText();
-    }
-
-    /** 连通性测试：转发给 AI 服务实际发一次请求 */
+    /** 连通性测试：使用表单配置实发一次测试请求（不落库） */
     public Map<String, Object> test(WebDTO.AiModelSaveReq req) {
         validate(req);
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("name", req.getName());
-        payload.put("provider", req.getProvider());
-        payload.put("baseUrl", req.getBaseUrl());
-        payload.put("apiKey", resolveApiKey(req));
-        payload.put("modelId", req.getModelId());
-        payload.put("timeout", req.getTimeout() == null ? 30 : req.getTimeout());
-
-        Map<String, Object> out = new LinkedHashMap<>();
-        long t0 = System.currentTimeMillis();
-        AiClient.AiResp resp = aiClient.testModel(payload);
-        boolean ok = resp.data != null && resp.data.has("ok") && resp.data.get("ok").asBoolean();
-        out.put("ok", ok);
-        out.put("latencyMs", System.currentTimeMillis() - t0);
-        if (ok && resp.data.has("message")) {
-            out.put("message", resp.data.get("message").asText());
-            return out;
-        }
-        // 失败时给出可定位的原因，而不是笼统的「AI 服务不可达」
-        String err = resp.data != null && resp.data.has("error") ? resp.data.get("error").asText() : "";
-        String msg;
-        if (resp.httpStatus == 0) {
-            msg = "连不上 AI 服务（" + err + "）。请先启动 waimai-ai："
-                    + "docker compose up -d ai，或本地 python -m uvicorn app.main:app --port 8000";
-        } else if (resp.httpStatus == 401 || resp.httpStatus == 403) {
-            msg = "AI 服务返回 " + resp.httpStatus + "：内部 Token 不匹配。"
-                    + "请让后端 waimai.ai.internal-token 与 AI 服务环境变量 INTERNAL_TOKEN 一致（默认均为 dev-token-123）";
-        } else if (resp.httpStatus == 404) {
-            msg = "AI 服务返回 404：该实例上没有 /ai/admin/* 接口，说明跑的是旧版 waimai-ai"
-                    + "（多为 Docker 容器仍是旧镜像）。请执行：docker compose up -d --build ai";
-        } else if (resp.httpStatus > 0) {
-            msg = "AI 服务返回 HTTP " + resp.httpStatus + "：" + err;
-        } else if (!ok && resp.data != null && resp.data.has("message")) {
-            msg = resp.data.get("message").asText();
-        } else {
-            msg = "AI 服务不可达：" + err;
-        }
-        out.put("message", msg);
-        return out;
+        AiModel target = new AiModel();
+        target.setId(req.getId());
+        target.setName(req.getName());
+        target.setProvider(req.getProvider());
+        target.setBaseUrl(req.getBaseUrl());
+        target.setApiKey(resolveApiKey(req));
+        target.setModelId(req.getModelId());
+        target.setTimeout(req.getTimeout() == null ? 30 : req.getTimeout());
+        return llmGateway.testModel(target);
     }
 
     /** 拉取该服务商当前可用的模型名列表（zen 免费池会轮换，OpenAI 端点只认自己有的名字） */
     public Map<String, Object> catalog(WebDTO.AiModelSaveReq req) {
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("provider", req == null ? "zen" : blankToNull(req.getProvider()));
-        payload.put("baseUrl", req == null ? null : blankToNull(req.getBaseUrl()));
-        payload.put("apiKey", req == null ? null : blankToNull(req.getApiKey()));
-
-        Map<String, Object> out = new LinkedHashMap<>();
-        AiClient.AiResp resp = aiClient.modelCatalog(payload);
-        boolean ok = resp.data != null && resp.data.has("ok") && resp.data.get("ok").asBoolean();
-        out.put("ok", ok);
-        out.put("models", new ArrayList<>());
-        if (resp.data != null && resp.data.has("models")) {
-            List<Map<String, Object>> models = new ArrayList<>();
-            for (JsonNode n : resp.data.get("models")) {
-                Map<String, Object> m = new LinkedHashMap<>();
-                m.put("id", n.path("id").asText());
-                m.put("free", n.path("free").asBoolean());
-                models.add(m);
-            }
-            out.put("models", models);
-        }
-        String msg = resp.data != null && resp.data.has("message") ? resp.data.get("message").asText() : "";
-        if (!ok && msg.isEmpty()) {
-            if (resp.httpStatus == 0) {
-                msg = "连不上 AI 服务，请先启动 waimai-ai（docker compose up -d ai）";
-            } else if (resp.httpStatus == 404) {
-                msg = "AI 服务返回 404：该实例上没有 /ai/admin/* 接口，说明跑的是旧版 waimai-ai。"
-                        + "请执行：docker compose up -d --build ai";
-            } else {
-                msg = "AI 服务返回 HTTP " + resp.httpStatus;
-            }
-        }
-        out.put("message", msg);
-        return out;
+        String provider = req == null ? "zen" : blankToNull(req.getProvider());
+        String baseUrl = req == null ? null : blankToNull(req.getBaseUrl());
+        String apiKey = req == null ? null : blankToNull(req.getApiKey());
+        return llmGateway.fetchCatalog(provider, baseUrl, apiKey);
     }
 
     /** 按 id 取库中真实配置做连通性测试（列表页 apiKey 已脱敏，需从库里取） */
