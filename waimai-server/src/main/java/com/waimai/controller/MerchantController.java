@@ -117,6 +117,12 @@ public class MerchantController {
 
     /* ---------- 商户端：菜品管理 ---------- */
 
+    @PublicApi
+    @GetMapping("/dish/{dishId}")
+    public R<Map<String, Object>> dishDetail(@PathVariable Long dishId) {
+        return R.ok(dishService.dishDetail(dishId));
+    }
+
     @RequireRole("MERCHANT")
     @GetMapping("/dishes")
     public R<Map<String, Object>> dishes(@RequestParam(required = false) Long categoryId) {

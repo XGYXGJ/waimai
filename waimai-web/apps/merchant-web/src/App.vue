@@ -15,7 +15,11 @@
         <div class="nav-group-label">日常经营</div>
         <el-menu :default-active="route.path" class="apple-menu" router>
           <el-menu-item index="/"><el-icon><HomeFilled /></el-icon><span>工作台</span></el-menu-item>
-          <el-menu-item index="/orders"><el-icon><List /></el-icon><span>订单管理</span></el-menu-item>
+          <el-menu-item index="/orders">
+            <el-icon><List /></el-icon>
+            <span class="menu-label">订单管理</span>
+            <span v-if="pendingOrders > 0" class="menu-badge">{{ pendingOrders > 99 ? '99+' : pendingOrders }}</span>
+          </el-menu-item>
           <el-menu-item index="/dishes"><el-icon><Food /></el-icon><span>菜品管理</span></el-menu-item>
           <el-menu-item index="/shop"><el-icon><Shop /></el-icon><span>店铺设置</span></el-menu-item>
         </el-menu>
@@ -32,7 +36,11 @@
         <div class="nav-group-label">顾客服务</div>
         <el-menu :default-active="route.path" class="apple-menu" router>
           <el-menu-item index="/reviews"><el-icon><ChatDotRound /></el-icon><span>评价管理</span></el-menu-item>
-          <el-menu-item index="/im"><el-icon><ChatLineRound /></el-icon><span>顾客会话</span></el-menu-item>
+          <el-menu-item index="/im">
+            <el-icon><ChatLineRound /></el-icon>
+            <span class="menu-label">顾客会话</span>
+            <span v-if="imUnread > 0" class="menu-badge">{{ imUnread > 99 ? '99+' : imUnread }}</span>
+          </el-menu-item>
         </el-menu>
       </div>
     </el-aside>
@@ -70,7 +78,9 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
-import { hasValidSession, clearAuth, get } from '@waimai/shared';
+import { ElNotification } from 'element-plus';
+import { hasValidSession, clearAuth, get, WsClient } from '@waimai/shared';
+import { apiImSessions, apiImTickets, apiMerchantOrders } from '@/api';
 
 const router = useRouter();
 const route = useRoute();
@@ -93,6 +103,105 @@ const currentTitle = computed(() => TITLE_MAP[route.path] || '商户中心');
 
 const loggedIn = ref(hasValidSession());
 const shopName = ref('');
+const pendingOrders = ref(0);
+const imUnread = ref(0);
+
+let ws: WsClient | null = null;
+let pollTimer: number | null = null;
+
+/** 轻柔提示音（受浏览器自动播放策略限制时静默跳过） */
+function playChime() {
+  try {
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    gain.gain.setValueAtTime(0.06, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.24);
+  } catch {
+    /* 忽略浏览器音频策略限制 */
+  }
+}
+
+async function refreshBadges() {
+  if (!hasValidSession()) {
+    pendingOrders.value = 0;
+    imUnread.value = 0;
+    return;
+  }
+  const [ordRes, sessRes, tickRes] = await Promise.allSettled([
+    apiMerchantOrders('PAID', 1, 1),
+    apiImSessions(),
+    apiImTickets('PENDING'),
+  ]);
+  if (ordRes.status === 'fulfilled') {
+    const ov: any = ordRes.value;
+    pendingOrders.value = Number(ov?.total ?? (Array.isArray(ov?.records) ? ov.records.length : 0));
+  }
+  let unread = 0;
+  if (sessRes.status === 'fulfilled' && Array.isArray(sessRes.value)) {
+    unread += sessRes.value.reduce((s: number, x: any) => s + Number(x.unread || 0), 0);
+  }
+  if (tickRes.status === 'fulfilled' && Array.isArray(tickRes.value)) {
+    unread += tickRes.value.length;
+  }
+  imUnread.value = unread;
+}
+
+function connectWs() {
+  if (ws || !hasValidSession()) return;
+  ws = new WsClient();
+  ws.connect();
+  ws.on('NEW_ORDER', (msg: any) => {
+    refreshBadges();
+    playChime();
+    ElNotification({
+      title: '收到新订单',
+      message: `订单 ${msg?.orderNo || ''} 待接单，点击前往处理`,
+      type: 'warning',
+      duration: 5000,
+      onClick: () => router.push('/orders'),
+    });
+  });
+  ws.on('ORDER_STATUS', (msg: any) => {
+    refreshBadges();
+    if (msg?.status === 'PAID') {
+      playChime();
+      ElNotification({
+        title: '有新订单待接单',
+        message: '顾客已完成支付，请及时接单备餐',
+        type: 'warning',
+        duration: 5000,
+        onClick: () => router.push('/orders'),
+      });
+    }
+  });
+  ws.on('IM_MESSAGE', () => {
+    refreshBadges();
+    if (route.path !== '/im') {
+      playChime();
+      ElNotification({
+        title: '收到新的顾客/骑手消息',
+        message: '点击查看并回复三方订单会话',
+        type: 'info',
+        duration: 4500,
+        onClick: () => router.push('/im'),
+      });
+    }
+  });
+}
+
+function disconnectWs() {
+  ws?.close();
+  ws = null;
+}
 
 function syncAuth() {
   loggedIn.value = hasValidSession();
@@ -118,12 +227,21 @@ watch(
   (visible) => {
     if (visible) {
       loadShopInfo();
+      refreshBadges();
+      connectWs();
     } else {
       shopName.value = '';
+      pendingOrders.value = 0;
+      imUnread.value = 0;
+      disconnectWs();
     }
   },
   { immediate: true }
 );
+
+watch(() => route.path, () => {
+  if (showShell.value) refreshBadges();
+});
 
 function handleCommand(cmd: string) {
   if (cmd === 'shop') {
@@ -139,10 +257,15 @@ function handleCommand(cmd: string) {
 
 onMounted(() => {
   window.addEventListener('storage', syncAuth);
+  pollTimer = window.setInterval(() => {
+    if (showShell.value) refreshBadges();
+  }, 15000);
 });
 
 onUnmounted(() => {
   window.removeEventListener('storage', syncAuth);
+  if (pollTimer) clearInterval(pollTimer);
+  disconnectWs();
 });
 </script>
 
@@ -181,6 +304,25 @@ onUnmounted(() => {
   justify-content: center;
   box-shadow: 0 4px 12px rgba(255, 106, 0, 0.28);
   flex-shrink: 0;
+}
+
+.menu-label {
+  flex: 1;
+}
+
+.menu-badge {
+  margin-left: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #ff3b30;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .brand-title {

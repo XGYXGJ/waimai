@@ -1,98 +1,203 @@
 <template>
-  <el-card>
-    <template #header>评价治理（负面评价待处理）</template>
-    <el-table :data="records" @row-click="openDetail" row-class-name="clickable-row">
-      <el-table-column prop="shopName" label="店铺" width="140" show-overflow-tooltip />
-      <el-table-column prop="rating" label="评分" width="80">
-        <template #default="{ row }">⭐ {{ row.rating }}</template>
-      </el-table-column>
-      <el-table-column prop="content" label="内容" show-overflow-tooltip />
-      <el-table-column label="配图" width="140">
-        <template #default="{ row }">
-          <template v-if="row.images">
-            <el-image
-              v-for="url in parseImages(row.images)"
-              :key="url"
-              :src="url"
-              style="width:40px;height:40px;margin-right:4px;border-radius:4px;cursor:pointer;"
-              :preview-src-list="parseImages(row.images)"
-              fit="cover"
-              @click.stop
-            />
-          </template>
-          <span v-else style="color:#ccc">无</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="情感" width="80">
-        <template #default="{ row }">
-          <el-tag :type="row.sentiment === 'NEG' ? 'danger' : row.sentiment === 'POS' ? 'success' : 'info'">
-            {{ sentimentText(row.sentiment) }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" width="100">
-        <template #default="{ row }">
-          <el-button size="small" type="danger" @click.stop="remove(row)">删除</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
-  </el-card>
+  <div class="reviews-page">
+    <!-- AI 情感分布概览卡 -->
+    <div class="stat-row">
+      <div
+        v-for="card in statCards"
+        :key="card.value"
+        :class="['stat-card', sentiment === card.value ? 'active' : '']"
+        @click="selectSentiment(card.value)"
+      >
+        <div class="stat-label">{{ card.label }}</div>
+        <div class="stat-value tabular-nums" :style="card.color ? `color:${card.color}` : ''">{{ card.count }}</div>
+        <div class="stat-hint">{{ card.hint }}</div>
+      </div>
+    </div>
 
-  <!-- 详情抽屉 -->
-  <el-drawer v-model="drawerVisible" title="评价详情" size="440px">
-    <template v-if="current">
-      <el-descriptions :column="1" border>
-        <el-descriptions-item label="店铺">{{ current.shopName }}</el-descriptions-item>
-        <el-descriptions-item label="评分">⭐ {{ current.rating }}</el-descriptions-item>
-        <el-descriptions-item label="情感">
-          <el-tag :type="current.sentiment === 'NEG' ? 'danger' : current.sentiment === 'POS' ? 'success' : 'info'">
-            {{ sentimentText(current.sentiment) }}（{{ current.sentimentScore ?? '—' }}）
-          </el-tag>
-        </el-descriptions-item>
-        <el-descriptions-item label="内容">{{ current.content }}</el-descriptions-item>
-        <el-descriptions-item label="商家回复">{{ current.reply || '—' }}</el-descriptions-item>
-        <el-descriptions-item label="时间">{{ current.createdAt }}</el-descriptions-item>
-      </el-descriptions>
-      <div v-if="current.images" style="margin-top:16px;">
-        <div style="font-weight:600;margin-bottom:8px;">配图</div>
-        <el-image
-          v-for="url in parseImages(current.images)"
-          :key="url"
-          :src="url"
-          style="width:80px;height:80px;margin:4px;border-radius:6px;"
-          :preview-src-list="parseImages(current.images)"
-          fit="cover"
+    <el-card>
+      <template #header>
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <el-input
+              v-model="keyword"
+              clearable
+              placeholder="搜索店铺名称 / 评价内容"
+              style="width: 240px"
+              @keyup.enter="search"
+              @clear="search"
+            />
+            <el-select
+              v-model="sentiment"
+              clearable
+              placeholder="AI 情感倾向"
+              style="width: 140px"
+              @change="search"
+            >
+              <el-option label="差评 (NEG)" value="NEG" />
+              <el-option label="中性 (NEU)" value="NEU" />
+              <el-option label="好评 (POS)" value="POS" />
+            </el-select>
+            <el-select
+              v-model="rating"
+              clearable
+              placeholder="星级筛选"
+              style="width: 120px"
+              @change="search"
+            >
+              <el-option v-for="n in [1, 2, 3, 4, 5]" :key="n" :label="`${n} 星`" :value="n" />
+            </el-select>
+            <el-button type="primary" @click="search">查询</el-button>
+            <el-button @click="reset">重置</el-button>
+          </div>
+          <span class="total-hint">共 {{ total }} 条评价</span>
+        </div>
+      </template>
+
+      <el-table
+        v-loading="loading"
+        :data="records"
+        @row-click="openDetail"
+        row-class-name="clickable-row"
+      >
+        <el-table-column prop="shopName" label="店铺" width="150" show-overflow-tooltip />
+        <el-table-column prop="rating" label="评分" width="82">
+          <template #default="{ row }">⭐ {{ row.rating }}</template>
+        </el-table-column>
+        <el-table-column prop="content" label="内容" min-width="220" show-overflow-tooltip />
+        <el-table-column label="配图" width="130">
+          <template #default="{ row }">
+            <template v-if="row.images">
+              <el-image
+                v-for="url in parseImages(row.images)"
+                :key="url"
+                :src="url"
+                style="width:40px;height:40px;margin-right:4px;border-radius:4px;cursor:pointer;"
+                :preview-src-list="parseImages(row.images)"
+                fit="cover"
+                @click.stop
+              />
+            </template>
+            <span v-else style="color:#ccc">无</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="AI 情感分析" width="140">
+          <template #default="{ row }">
+            <el-tag :type="row.sentiment === 'NEG' ? 'danger' : row.sentiment === 'POS' ? 'success' : 'info'">
+              {{ sentimentText(row.sentiment) }}
+              <span v-if="row.sentimentScore != null"> {{ Number(row.sentimentScore).toFixed(2) }}</span>
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="createdAt" label="评价时间" width="160" />
+        <el-table-column label="操作" width="90" fixed="right">
+          <template #default="{ row }">
+            <el-button size="small" type="danger" @click.stop="remove(row)">删除</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <div class="pager" v-if="total > size">
+        <el-pagination
+          background
+          layout="prev, pager, next, total"
+          :total="total"
+          :page-size="size"
+          v-model:current-page="page"
+          @current-change="load"
         />
       </div>
-      <div style="margin-top:20px;text-align:right;">
-        <el-button type="danger" @click="remove(current)">删除此评价</el-button>
-      </div>
-    </template>
-  </el-drawer>
+    </el-card>
+
+    <!-- 详情抽屉 -->
+    <el-drawer v-model="drawerVisible" title="评价详情" size="440px">
+      <template v-if="current">
+        <el-descriptions :column="1" border>
+          <el-descriptions-item label="店铺">{{ current.shopName }}</el-descriptions-item>
+          <el-descriptions-item label="评分">⭐ {{ current.rating }}</el-descriptions-item>
+          <el-descriptions-item label="AI 情感">
+            <el-tag :type="current.sentiment === 'NEG' ? 'danger' : current.sentiment === 'POS' ? 'success' : 'info'">
+              {{ sentimentText(current.sentiment) }}（置信度 {{ current.sentimentScore ?? '—' }}）
+            </el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="内容">{{ current.content }}</el-descriptions-item>
+          <el-descriptions-item label="商家回复">{{ current.reply || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="时间">{{ current.createdAt }}</el-descriptions-item>
+        </el-descriptions>
+        <div v-if="current.images" style="margin-top:16px;">
+          <div style="font-weight:600;margin-bottom:8px;">配图</div>
+          <el-image
+            v-for="url in parseImages(current.images)"
+            :key="url"
+            :src="url"
+            style="width:80px;height:80px;margin:4px;border-radius:6px;"
+            :preview-src-list="parseImages(current.images)"
+            fit="cover"
+          />
+        </div>
+        <div style="margin-top:20px;text-align:right;">
+          <el-button type="danger" @click="remove(current)">删除此评价</el-button>
+        </div>
+      </template>
+    </el-drawer>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { apiReviews, apiDeleteReview } from '@/api';
 
+const loading = ref(false);
 const records = ref<any[]>([]);
+const total = ref(0);
+const page = ref(1);
+const size = ref(12);
+const keyword = ref('');
+const sentiment = ref('');
+const rating = ref<number | undefined>(undefined);
+const stats = ref({ all: 0, neg: 0, neu: 0, pos: 0 });
+
 const drawerVisible = ref(false);
 const current = ref<any>(null);
 
+const statCards = computed(() => [
+  { label: '全部评价', value: '', count: stats.value.all, hint: '点击查看全量评价', color: '' },
+  { label: 'AI 识别差评', value: 'NEG', count: stats.value.neg, hint: '优先治理与客诉排查', color: '#ff3b30' },
+  { label: '中性评价', value: 'NEU', count: stats.value.neu, hint: '常规反馈与改进建议', color: '#ff9500' },
+  { label: 'AI 识别好评', value: 'POS', count: stats.value.pos, hint: '正向口碑评价', color: '#28a745' },
+]);
+
 function sentimentText(s: string) {
-  return { POS: '好评', NEU: '中性', NEG: '差评' }[s] || s || '—';
+  return { POS: '好评', NEU: '中性', NEG: '差评' }[s] || s || '未分析';
 }
 
-/** images 字段可能是逗号分隔字符串或 JSON 数组字符串，统一解析为 URL 数组 */
 function parseImages(images: string): string[] {
   if (!images) return [];
   try {
     const parsed = JSON.parse(images);
     return Array.isArray(parsed) ? parsed.filter(Boolean) : [images];
   } catch {
-    return images.split(',').map(s => s.trim()).filter(Boolean);
+    return images.split(',').map((s) => s.trim()).filter(Boolean);
   }
+}
+
+function selectSentiment(val: string) {
+  sentiment.value = val;
+  page.value = 1;
+  load();
+}
+
+function search() {
+  page.value = 1;
+  load();
+}
+
+function reset() {
+  keyword.value = '';
+  sentiment.value = '';
+  rating.value = undefined;
+  page.value = 1;
+  load();
 }
 
 function openDetail(row: any) {
@@ -109,16 +214,111 @@ async function remove(row: any) {
 }
 
 async function load() {
+  loading.value = true;
   try {
-    const data: any = await apiReviews();
-    records.value = data.records || [];
-  } catch {}
+    const data: any = await apiReviews({
+      sentiment: sentiment.value || undefined,
+      keyword: keyword.value.trim() || undefined,
+      rating: rating.value,
+      page: page.value,
+      size: size.value,
+    });
+    records.value = data?.records || [];
+    total.value = Number(data?.total || 0);
+    if (data?.stats) stats.value = data.stats;
+  } catch {
+    /* 静默 */
+  } finally {
+    loading.value = false;
+  }
 }
 
 onMounted(load);
 </script>
 
-<style>
-.clickable-row { cursor: pointer; }
-.clickable-row:hover td { background: #f5f7fa !important; }
+<style scoped>
+.reviews-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.stat-card {
+  background: var(--app-bg-surface);
+  border: 1px solid var(--app-separator);
+  border-radius: var(--app-radius-lg);
+  padding: 15px 18px;
+  box-shadow: var(--app-shadow-card);
+  cursor: pointer;
+  transition: border-color 0.16s ease, transform 0.16s ease;
+}
+
+.stat-card:hover {
+  transform: translateY(-1px);
+}
+
+.stat-card.active {
+  border-color: var(--app-accent);
+  box-shadow: 0 0 0 2px var(--app-accent-soft);
+}
+
+.stat-label {
+  font-size: 13px;
+  color: var(--app-text-secondary);
+}
+
+.stat-value {
+  margin: 6px 0 3px;
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--app-text-primary);
+}
+
+.stat-hint {
+  font-size: 11.5px;
+  color: var(--app-text-tertiary);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.total-hint {
+  font-size: 13px;
+  color: var(--app-text-tertiary);
+}
+
+.pager {
+  margin-top: 14px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+:deep(.clickable-row) {
+  cursor: pointer;
+}
+:deep(.clickable-row:hover td) {
+  background: #f5f7fa !important;
+}
 </style>

@@ -77,6 +77,12 @@ public class WebDTO {
         private String unit;
         private Integer stock;
         private String tags;
+        private String ingredients;
+        private String portion;
+        private String flavor;
+        private String merchantNote;
+        private String detailImages;
+        private String comboItems;
         private Integer isRecommend;
         private Integer status;
     }

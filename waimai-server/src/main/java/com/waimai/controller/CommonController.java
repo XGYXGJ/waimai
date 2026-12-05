@@ -4,14 +4,12 @@ import com.waimai.client.AmapClient;
 import com.waimai.common.annotation.PublicApi;
 import com.waimai.common.result.R;
 import com.waimai.service.SysConfigService;
+import com.waimai.storage.HybridStorageService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.File;
 import java.util.Map;
-import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/common")
@@ -20,9 +18,7 @@ public class CommonController {
 
     private final SysConfigService sysConfigService;
     private final AmapClient amapClient;
-
-    @Value("${waimai.upload.dir:./uploads}")
-    private String uploadDir;
+    private final HybridStorageService storageService;
 
     @GetMapping("/health")
     public R<String> health() {
@@ -57,24 +53,21 @@ public class CommonController {
         return R.ok(resp);
     }
 
-    /** 图片上传：存本地 uploads 目录，返回可访问 URL */
+    /** 对外公开的对象存储回退配置（不含任何密钥，供前端裂图自动切本地兜底） */
+    @PublicApi
+    @GetMapping("/storage/public-config")
+    public R<Map<String, Object>> storagePublicConfig() {
+        return R.ok(storageService.publicConfig());
+    }
+
+    /** 图片上传：本地双写兜底 + 优先上传线上 OSS（失败自动降级返回本地 URL） */
     @PostMapping("/upload")
     public R<Map<String, Object>> upload(@RequestParam("file") MultipartFile file) {
         try {
             if (file == null || file.isEmpty()) {
                 return R.fail(400, "文件为空");
             }
-            String original = file.getOriginalFilename();
-            String ext = "";
-            if (original != null && original.contains(".")) {
-                ext = original.substring(original.lastIndexOf("."));
-            }
-            String filename = UUID.randomUUID().toString().replace("-", "") + ext;
-            File dir = new File(uploadDir);
-            if (!dir.exists()) dir.mkdirs();
-            File dest = new File(dir, filename);
-            file.transferTo(dest.getAbsoluteFile());
-            return R.ok(Map.of("url", "/uploads/" + filename));
+            return R.ok(storageService.upload(file));
         } catch (Exception e) {
             return R.fail(500, "上传失败: " + e.getMessage());
         }

@@ -97,7 +97,7 @@ INSERT IGNORE INTO `sys_config` (`config_key`, `config_value`, `description`) VA
 ('delivery.base_fee',       '3.00', '配送起步费(元)'),
 ('delivery.per_km_fee',     '1.50', '超出免费距离后每公里配送费(元/km)'),
 ('delivery.free_distance_km','1.00','起步费包含的免费距离(km)'),
-('delivery.max_fee',        '0.00', '单笔配送费上限(元)，0 表示不限制'),
+('delivery.max_fee',        '15.00', '单笔配送费上限(元)，0 表示不限制'),
 ('commission.merchant.rate','0.10', '平台对商家的抽成比例(0~1)'),
 ('commission.rider.rate',   '0.05', '平台对骑手的抽成比例(0~1)');
 

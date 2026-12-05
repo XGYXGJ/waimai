@@ -42,27 +42,43 @@
           <van-icon name="arrow" size="12" class="row-arrow" />
         </div>
       </section>
-      <section class="card card--tap pressable" v-else @click="openAddressPicker">
+      <section class="card card--tap pressable" v-else @click="allOutOfRange ? addAddress() : openAddressPicker()">
         <div class="row">
           <span class="squircle-icon squircle-icon--loc">
             <van-icon name="location" size="18" />
           </span>
-          <span class="row-main addr-empty">请填写收货地址</span>
-          <van-icon name="arrow" size="12" class="row-arrow" />
+          <div class="row-main">
+            <div class="addr-empty">
+              {{ allOutOfRange ? '当前地址均超出配送范围，请填写新地址' : '请填写收货地址' }}
+            </div>
+            <div class="addr-contact" v-if="allOutOfRange">
+              该商家配送范围 {{ Number(radiusKm || 5).toFixed(1) }} km，点击立即新增附近地址
+            </div>
+          </div>
+          <van-button
+            v-if="allOutOfRange"
+            size="mini"
+            round
+            type="primary"
+            color="var(--wm-primary)"
+            @click.stop="addAddress"
+          >填写新地址</van-button>
+          <van-icon v-else name="arrow" size="12" class="row-arrow" />
         </div>
       </section>
 
-      <!-- 超出配送范围：下单前就拦住，别等提交才报错 -->
-      <van-notice-bar
-        v-if="selectedAddress && !inRange"
-        class="range-notice"
-        wrapable
-        :scrollable="false"
-        left-icon="warning-o"
-        color="var(--wm-text-1)"
-        background="var(--wm-primary-50)"
-        :text="rangeTip || '收货地址超出商家配送范围'"
-      />
+      <!-- 无可用范围内地址 / 超出配送范围提示 -->
+      <div class="range-alert" v-if="(selectedAddress && !inRange) || allOutOfRange">
+        <van-icon name="warning-o" size="16" class="range-alert-ico" />
+        <span class="range-alert-text">
+          {{
+            allOutOfRange
+              ? `您的 ${outOfRangeAddresses.length} 个收货地址均超出该商家 ${Number(radiusKm || 5).toFixed(1)} km 配送范围，请新增附近地址后再下单`
+              : (rangeTip || '收货地址超出商家配送范围')
+          }}
+        </span>
+        <van-button size="mini" round plain type="danger" @click="addAddress">新增地址</van-button>
+      </div>
 
       <!-- 商品清单 -->
       <section class="card">
@@ -101,11 +117,16 @@
         <div class="fee-row">
           <div class="fee-main">
             <span class="fee-label">配送费</span>
-            <span class="fee-sub" v-if="distanceKm !== null">
-              配送距离约 {{ Number(distanceKm).toFixed(1) }} km（超出 {{ Number(radiusKm).toFixed(1) }} km 不配送）
+            <span class="fee-sub" v-if="selectedAddress && distanceKm !== null">
+              配送距离约 {{ Number(distanceKm).toFixed(1) }} km（配送范围 {{ Number(radiusKm).toFixed(1) }} km）
+            </span>
+            <span class="fee-sub" v-else-if="!selectedAddress">
+              选择配送范围内的收货地址后自动计算
             </span>
           </div>
-          <span class="fee-value">¥{{ money(deliveryFee) }}</span>
+          <span v-if="!selectedAddress" class="fee-value fee-value--muted">待选地址</span>
+          <span v-else-if="!inRange" class="fee-value fee-value--warn">超出配送范围</span>
+          <span v-else class="fee-value">¥{{ money(deliveryFee) }}</span>
         </div>
         <div class="fee-row">
           <span class="fee-label">打包费</span>
@@ -158,23 +179,52 @@
       </div>
     </template>
 
-    <!-- 地址选择 -->
-    <van-popup v-model:show="showAddress" position="bottom" round :style="{ maxHeight: '70%' }">
+    <!-- 地址选择（自动分组：可配送地址可选，超距地址置灰不可选） -->
+    <van-popup v-model:show="showAddress" position="bottom" round :style="{ maxHeight: '75%' }">
       <div class="sheet-handle"></div>
       <div class="popup-title">选择收货地址</div>
       <div class="popup-body">
-        <van-cell
-          v-for="a in addresses"
-          :key="a.id"
-          :title="a.detail"
-          :label="`${a.contact} ${a.phone}`"
-          @click="chooseAddress(a)"
-        >
-          <template #right-icon>
-            <van-icon v-if="selectedAddress?.id === a.id" name="success" color="var(--wm-primary)" />
-            <van-icon name="edit" color="var(--wm-text-3)" class="addr-edit" @click.stop="editAddress(a)" />
-          </template>
-        </van-cell>
+        <template v-if="inRangeAddresses.length">
+          <div class="addr-group-label">可配送地址（{{ inRangeAddresses.length }}）</div>
+          <van-cell
+            v-for="a in inRangeAddresses"
+            :key="a.id"
+            clickable
+            :title="a.detail"
+            :label="`${a.contact} ${a.phone}${addressDistText(a)}`"
+            @click="chooseAddress(a)"
+          >
+            <template #right-icon>
+              <van-icon v-if="selectedAddress?.id === a.id" name="success" color="var(--wm-primary)" />
+              <van-icon name="edit" color="var(--wm-text-3)" class="addr-edit" @click.stop="editAddress(a)" />
+            </template>
+          </van-cell>
+        </template>
+
+        <div v-else class="no-inrange-tip">
+          <van-icon name="warning-o" size="16" />
+          <span>当前没有在商家 {{ Number(radiusKm || 5).toFixed(1) }} km 配送范围内的地址，请新增附近地址</span>
+        </div>
+
+        <template v-if="outOfRangeAddresses.length">
+          <div class="addr-group-label addr-group-label--disabled">
+            超出配送范围 · 不可选（{{ outOfRangeAddresses.length }}）
+          </div>
+          <van-cell
+            v-for="a in outOfRangeAddresses"
+            :key="a.id"
+            class="addr-cell-disabled"
+            :title="a.detail"
+            :label="`${a.contact} ${a.phone} · 距商家约 ${Number(addrDistanceKm(a)).toFixed(1)} km`"
+            @click="showToast('该地址超出商家配送范围，无法选择')"
+          >
+            <template #right-icon>
+              <van-tag plain type="danger" round size="mini" class="addr-oor-tag">超距不可选</van-tag>
+              <van-icon name="edit" color="var(--wm-text-3)" class="addr-edit" @click.stop="editAddress(a)" />
+            </template>
+          </van-cell>
+        </template>
+
         <van-empty v-if="!addresses.length" description="暂无地址，请新增" />
         <div class="popup-actions">
           <van-button round block type="primary" color="var(--wm-primary)" icon="plus" @click="addAddress">新增收货地址</van-button>
@@ -253,6 +303,8 @@ const deliveryFee = ref(0);
 const packageFee = ref(0);
 const merchantId = ref<number | null>(null);
 const merchantName = ref('');
+const merchantLng = ref<number | null>(null);
+const merchantLat = ref<number | null>(null);
 const openStatus = ref(1);
 const minOrderAmount = ref(0);
 // 后端 /order/preview 返回的菜品金额。之前这里用前端 reduce 自己算，
@@ -323,7 +375,8 @@ const submitText = computed(() => {
   if (shopClosed.value) return '店铺休息中';
   if (hasOfflineItem.value) return '有商品已下架';
   if (gapToMin.value > 0) return `差 ¥${money(gapToMin.value)} 起送`;
-  if (selectedAddress.value && !inRange.value) return '超出配送范围';
+  if (!selectedAddress.value) return allOutOfRange.value ? '请填写新地址' : '请选择收货地址';
+  if (!inRange.value) return '超出配送范围';
   return '提交订单';
 });
 
@@ -331,7 +384,11 @@ const shopStatusLabel = computed(() => {
   const parts: string[] = [];
   if (openStatus.value !== 1) parts.push('店铺休息中，暂不能下单');
   if (minOrderAmount.value > 0) parts.push(`起送 ¥${money(minOrderAmount.value)}`);
-  if (deliveryFee.value > 0) parts.push(`配送 ¥${money(deliveryFee.value)}`);
+  if (selectedAddress.value && inRange.value && deliveryFee.value > 0) {
+    parts.push(`配送 ¥${money(deliveryFee.value)}`);
+  } else if (radiusKm.value > 0) {
+    parts.push(`配送范围 ${Number(radiusKm.value).toFixed(1)} km`);
+  }
   return parts.join(' · ');
 });
 
@@ -480,10 +537,81 @@ async function autoPickCoupon() {
   }
 }
 
-/* ---------- 地址 ---------- */
+/* ---------- 地址（按商家配送半径过滤，超距地址不可选也不默认选） ---------- */
 
 function hasCoords(a: any) {
   return a && a.lng != null && a.lat != null && Number(a.lng) !== 0 && Number(a.lat) !== 0;
+}
+
+function calcHaversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function addrDistanceKm(a: any): number | null {
+  if (!hasCoords(a) || merchantLat.value == null || merchantLng.value == null) return null;
+  if (Number(merchantLat.value) === 0 || Number(merchantLng.value) === 0) return null;
+  return calcHaversineKm(merchantLat.value, merchantLng.value, Number(a.lat), Number(a.lng));
+}
+
+function isAddressInRange(a: any): boolean {
+  const d = addrDistanceKm(a);
+  if (d === null) return true; // 地址或商家缺坐标时放行，与后端 PricingService.inRange 一致
+  const r = radiusKm.value > 0 ? radiusKm.value : 5.0;
+  return d <= r + 1e-6;
+}
+
+const inRangeAddresses = computed(() =>
+  addresses.value
+    .filter((a) => isAddressInRange(a))
+    .sort((a, b) => {
+      if ((b.isDefault === 1 ? 1 : 0) !== (a.isDefault === 1 ? 1 : 0)) {
+        return (b.isDefault === 1 ? 1 : 0) - (a.isDefault === 1 ? 1 : 0);
+      }
+      const da = addrDistanceKm(a) ?? 9999;
+      const db = addrDistanceKm(b) ?? 9999;
+      return da - db;
+    }),
+);
+
+const outOfRangeAddresses = computed(() =>
+  addresses.value.filter((a) => !isAddressInRange(a)),
+);
+
+const allOutOfRange = computed(() =>
+  addresses.value.length > 0 && inRangeAddresses.value.length === 0,
+);
+
+function addressDistText(a: any) {
+  const d = addrDistanceKm(a);
+  return d === null ? '' : ` · 约 ${d.toFixed(1)} km`;
+}
+
+/** 自动选中配送范围内的最优地址（优先默认地址，其次最近备用地址；都不在范围则置空并引导填新地址） */
+function pickBestInRangeAddress(preferredId?: number): boolean {
+  const prevId = selectedAddress.value?.id;
+  if (preferredId) {
+    const pref = inRangeAddresses.value.find((a) => a.id === preferredId);
+    if (pref) {
+      selectedAddress.value = pref;
+      return selectedAddress.value?.id !== prevId;
+    }
+  }
+  if (selectedAddress.value) {
+    const stillValid = inRangeAddresses.value.find((a) => a.id === selectedAddress.value.id);
+    if (stillValid) {
+      selectedAddress.value = stillValid;
+      return false;
+    }
+  }
+  selectedAddress.value = inRangeAddresses.value[0] || null;
+  return selectedAddress.value?.id !== prevId;
 }
 
 function openAddressPicker() {
@@ -491,6 +619,10 @@ function openAddressPicker() {
 }
 
 function chooseAddress(a: any) {
+  if (!isAddressInRange(a)) {
+    showToast('该地址超出商家配送范围，无法选择');
+    return;
+  }
   selectedAddress.value = a;
   showAddress.value = false;
   // 配送费随收货地址变化（按距离计费），换地址必须重新预览
@@ -512,10 +644,15 @@ function editAddress(a: any) {
 async function onAddressSaved(id: number) {
   showEditor.value = false;
   await loadAddresses();
-  const hit = addresses.value.find((a) => a.id === id);
-  if (hit) selectedAddress.value = hit;
-  showAddress.value = true;
-  fetchPreview().catch(() => {});
+  const saved = addresses.value.find((a) => a.id === id);
+  if (saved && !isAddressInRange(saved)) {
+    showToast(`该地址距商家约 ${Number(addrDistanceKm(saved)).toFixed(1)} km，超出配送范围，请重新选择附近位置`);
+    pickBestInRangeAddress();
+    showAddress.value = true;
+    return;
+  }
+  pickBestInRangeAddress(id);
+  await fetchPreview().catch(() => {});
 }
 
 /* ---------- 下单 ---------- */
@@ -641,9 +778,6 @@ async function loadAddresses() {
   try {
     const list: any = await apiAddresses();
     addresses.value = list?.records || list || [];
-    if (!selectedAddress.value) {
-      selectedAddress.value = addresses.value.find((a) => a.isDefault === 1) || addresses.value[0] || null;
-    }
   } catch {}
 }
 
@@ -652,6 +786,8 @@ async function fetchPreview() {
   const data: any = await apiOrderPreview(merchantId.value as number, selectedAddress.value?.id);
   items.value = data.items || [];
   merchantName.value = data.merchantName || merchantName.value;
+  if (data.merchantLng !== undefined && data.merchantLng !== null) merchantLng.value = Number(data.merchantLng);
+  if (data.merchantLat !== undefined && data.merchantLat !== null) merchantLat.value = Number(data.merchantLat);
   if (data.openStatus !== undefined) openStatus.value = Number(data.openStatus);
   dishAmount.value = Number(data.dishAmount || 0);
   deliveryFee.value = Number(data.deliveryFee || 0);
@@ -672,7 +808,6 @@ async function fetchPreview() {
 async function load() {
   loading.value = true;
   try {
-    // 先取地址：配送费按「商家 → 收货地址」的距离算，没有地址就只能给起步费
     await loadAddresses();
     const cart: any = await apiCartList();
     items.value = cart.records || [];
@@ -680,7 +815,18 @@ async function load() {
     if (cart.merchantName) merchantName.value = cart.merchantName;
     if (cart.openStatus !== undefined) openStatus.value = Number(cart.openStatus);
     if (merchantId.value && items.value.length) {
+      // 第 1 次拉取拿到商家坐标与配送半径，再严格筛选范围内地址（绝不默认选中超距地址）
       await fetchPreview();
+      const changed = pickBestInRangeAddress();
+      if (changed || (!selectedAddress.value && !inRange.value)) {
+        if (selectedAddress.value) {
+          await fetchPreview();
+        } else {
+          deliveryFee.value = 0;
+          distanceKm.value = null;
+          inRange.value = false;
+        }
+      }
       await autoPickCoupon();
     }
   } catch (e: any) {
@@ -730,6 +876,73 @@ onMounted(load);
 
 .card--tap:active {
   box-shadow: var(--wm-shadow-2);
+}
+
+.range-alert {
+  margin: 0 12px 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--wm-primary-50);
+  border: 0.5px solid var(--wm-primary-200);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.range-alert-ico {
+  color: var(--wm-primary);
+  flex-shrink: 0;
+}
+
+.range-alert-text {
+  flex: 1;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--wm-text-1);
+}
+
+.fee-value--muted {
+  color: var(--wm-text-3);
+  font-weight: 500;
+}
+
+.fee-value--warn {
+  color: var(--wm-danger);
+  font-weight: 600;
+}
+
+.addr-group-label {
+  padding: 10px 16px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--wm-text-2);
+  background: var(--wm-bg-page);
+}
+
+.addr-group-label--disabled {
+  color: var(--wm-text-3);
+}
+
+.addr-cell-disabled {
+  opacity: 0.56;
+  background: #fafafa;
+}
+
+.addr-oor-tag {
+  margin-right: 6px;
+}
+
+.no-inrange-tip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 16px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--wm-primary-50);
+  color: var(--wm-primary-dark);
+  font-size: 12.5px;
+  line-height: 1.45;
 }
 
 .squircle-icon {

@@ -5,3 +5,4 @@ export * from './geo';
 export * from './format';
 export * from './location';
 export * from './amap';
+export * from './asset';

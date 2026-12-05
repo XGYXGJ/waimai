@@ -50,7 +50,14 @@ export const apiOrders = (params: {
 export const apiOrderDetail = (id: number) => get(`/admin/orders/${id}/detail`);
 export const apiRefund = (id: number) => put(`/admin/orders/${id}/refund`);
 
-export const apiReviews = (merchantId?: number, page = 1, size = 10) => get('/admin/reviews', { merchantId, page, size });
+export const apiReviews = (params: {
+  merchantId?: number;
+  sentiment?: string;
+  keyword?: string;
+  rating?: number;
+  page?: number;
+  size?: number;
+} = {}) => get('/admin/reviews', params);
 export const apiDeleteReview = (id: number) => del(`/admin/reviews/${id}`);
 
 export const apiAuditCampaign = (id: number, pass: boolean) => put(`/admin/bid-campaigns/${id}/audit`, { pass });
@@ -87,3 +94,8 @@ export const apiTrafficOverview = (days = 7, merchantId?: number) =>
 
 // ---- 推荐引擎手动重算 ----
 export const apiRecomputeRecommend = () => post<Record<string, any>>('/admin/recommend/recompute');
+
+// ---- 对象存储（OSS 优先 + 本地兜底） ----
+export const apiStorageStatus = () => get<Record<string, any>>('/admin/storage/status');
+export const apiStorageSyncLocal = (overwrite = false) =>
+  post<Record<string, any>>('/admin/storage/sync-local', null, { params: { overwrite } });

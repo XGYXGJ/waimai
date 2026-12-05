@@ -87,9 +87,11 @@ public class OrderService {
         // ---- 配送费：由距离动态算出，不再是商家写死的值 ----
         Address addr = resolveAddress(userId, addressId);
         Double distanceKm = distanceOf(m, addr);
-        BigDecimal deliveryFee = pricingService.deliveryFee(distanceKm == null ? 0 : distanceKm);
         double radius = pricingService.radiusOf(m.getDeliveryRadiusKm());
         boolean inRange = pricingService.inRange(m.getDeliveryRadiusKm(), distanceKm);
+        BigDecimal deliveryFee = (addr == null || !inRange)
+                ? BigDecimal.ZERO
+                : pricingService.deliveryFee(distanceKm == null ? 0 : distanceKm);
 
         BigDecimal packageFee = m.getPackageFee() == null ? BigDecimal.ZERO : m.getPackageFee();
         BigDecimal discount = BigDecimal.ZERO;
@@ -102,6 +104,8 @@ public class OrderService {
         resp.put("items", items);
         resp.put("merchantId", m.getId());
         resp.put("merchantName", m.getShopName());
+        resp.put("merchantLng", m.getLng());
+        resp.put("merchantLat", m.getLat());
         resp.put("openStatus", m.getOpenStatus());
         resp.put("dishAmount", dishAmount);
         resp.put("deliveryFee", deliveryFee);

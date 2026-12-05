@@ -208,6 +208,9 @@ public class AiService {
         am.setSessionId(session.getId());
         am.setRole("assistant");
         am.setContent(reply);
+        if (!cards.isEmpty()) {
+            am.setCardsJson(toJsonQuietly(cards));
+        }
         chatMessageMapper.insert(am);
 
         if ("URGE".equals(intent) && orderContext != null && orderContext.get("orderNo") != null) {
@@ -251,6 +254,9 @@ public class AiService {
             String msg = response.getMessage() != null && !response.getMessage().isBlank()
                     ? response.getMessage() : "操作已完成";
             am.setContent("[" + title + "] " + msg);
+            if (response.getCard() != null) {
+                am.setCardsJson(toJsonQuietly(List.of(response.getCard())));
+            }
             chatMessageMapper.insert(am);
         }
         return response;
@@ -277,6 +283,15 @@ public class AiService {
             item.put("role", m.getRole());
             item.put("content", m.getContent());
             item.put("createdAt", m.getCreatedAt() == null ? null : fmt.format(m.getCreatedAt()));
+            if (m.getCardsJson() != null && !m.getCardsJson().isBlank()) {
+                try {
+                    item.put("cards", objectMapper.readValue(m.getCardsJson(), List.class));
+                } catch (Exception ignored) {
+                    item.put("cards", List.of());
+                }
+            } else {
+                item.put("cards", List.of());
+            }
             out.add(item);
         }
         return out;

@@ -54,6 +54,17 @@
       </div>
     </header>
 
+    <!-- 店铺主切换栏：点餐 / 独立评价子页 -->
+    <div class="shop-subnav" v-if="merchant.id">
+      <button type="button" class="subnav-tab active">点餐</button>
+      <button type="button" class="subnav-tab" @click="goReviews">
+        评价
+        <span class="subnav-count">{{ reviews.total || 0 }}</span>
+        <span class="subnav-rate" v-if="reviews.total">好评 {{ reviews.goodRate || 100 }}%</span>
+        <van-icon name="arrow" size="11" />
+      </button>
+    </div>
+
     <!-- 吸顶毛玻璃分类快捷切换条 -->
     <nav class="cat-tabs no-scrollbar" v-if="dishCategories.length > 1">
       <button
@@ -74,7 +85,7 @@
       :id="`cat-sec-${cat.id}`"
     >
       <h2 class="cat-title">{{ cat.name }}</h2>
-      <article class="dish" v-for="d in dishesByCategory(cat.id)" :key="d.id">
+      <article class="dish dish--clickable" v-for="d in dishesByCategory(cat.id)" :key="d.id" @click="goDishDetail(d)">
         <div class="dish-img" :style="thumbStyle(d.image, d.id)" aria-hidden="true">
           <span v-if="!d.image" class="dish-initial">{{ (d.name || '菜')[0] }}</span>
           <span v-if="d.isRecommend === 1" class="dish-sign-badge">招牌</span>
@@ -96,6 +107,7 @@
           <div class="dish-meta">
             <span>月售 {{ d.monthlySales || 0 }}</span>
             <span v-if="d.stock != null && d.stock <= 10" class="stock-low">仅剩 {{ d.stock }} 份</span>
+            <span class="dish-detail-hint">详情 ›</span>
           </div>
           <div class="dish-foot">
             <div class="dish-price-wrap">
@@ -103,15 +115,17 @@
               <span v-if="d.originalPrice > d.price" class="origin-price">¥{{ d.originalPrice }}</span>
               <span v-if="d.originalPrice > d.price" class="discount-tag">{{ discountLabel(d) }}</span>
             </div>
-            <van-stepper
-              theme="round"
-              button-size="24"
-              :model-value="cartQty(d.id)"
-              :min="0"
-              :max="maxQty(d)"
-              :disabled="merchant.openStatus !== 1"
-              @change="(v: any) => changeQty(d, Number(v))"
-            />
+            <div @click.stop>
+              <van-stepper
+                theme="round"
+                button-size="24"
+                :model-value="cartQty(d.id)"
+                :min="0"
+                :max="maxQty(d)"
+                :disabled="merchant.openStatus !== 1"
+                @change="(v: any) => changeQty(d, Number(v))"
+              />
+            </div>
           </div>
         </div>
       </article>
@@ -123,24 +137,18 @@
       <van-button size="small" type="primary" @click="clearOtherShop">清空并换店</van-button>
     </div>
 
-    <!-- 用户评价 -->
-    <section class="reviews" v-if="reviews.records?.length">
-      <div class="reviews-head">
-        <h2 class="reviews-title">用户评价</h2>
-        <span class="reviews-score">
-          {{ reviews.avgRating || 0 }}
-          <van-icon name="star" size="11" />
-          <span class="reviews-sub">({{ reviews.total || 0 }}条 · 好评率{{ reviews.goodRate || 0 }}%)</span>
+    <!-- 用户评价入口卡（完整评价已独立至评价子页） -->
+    <section class="reviews-entry" @click="goReviews">
+      <div class="re-left">
+        <span class="re-title">用户评价</span>
+        <span class="re-score">
+          {{ reviews.avgRating || merchant.rating || 4.8 }}分 · 好评率 {{ reviews.goodRate || 100 }}%
         </span>
       </div>
-      <article class="review" v-for="r in reviews.records" :key="r.id">
-        <div class="review-top">
-          <van-rate :model-value="r.rating" readonly :size="12" />
-          <span class="review-time">{{ (r.createdAt || '').slice(0, 10) }}</span>
-        </div>
-        <p class="review-content">{{ r.content }}</p>
-        <p class="review-reply" v-if="r.reply">商家回复：{{ r.reply }}</p>
-      </article>
+      <span class="re-link">
+        查看全部 {{ reviews.total || 0 }} 条
+        <van-icon name="arrow" size="12" />
+      </span>
     </section>
 
     <!-- 购物车栏 -->
@@ -187,6 +195,14 @@ const favoritedDishIds = ref<Set<number>>(new Set());
 
 function isDishFavorited(dishId: number) {
   return favoritedDishIds.value.has(dishId);
+}
+
+function goReviews() {
+  router.push(`/merchant/${merchantId}/reviews`);
+}
+
+function goDishDetail(d: any) {
+  router.push(`/merchant/${merchantId}/dish/${d.id}`);
 }
 
 async function loadFavoriteStatus() {
@@ -941,5 +957,119 @@ onMounted(load);
 .cart-gap {
   font-size: var(--wm-font-sm);
   color: var(--wm-warning);
+}
+
+/* ---------------- 点餐 / 评价子导航 & 菜品详情入口 ---------------- */
+.shop-subnav {
+  margin: var(--wm-space-3) var(--wm-space-4) 0;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--wm-surface);
+  border-radius: var(--wm-radius-md);
+  border: 0.5px solid var(--wm-hairline);
+  box-shadow: var(--wm-shadow-1);
+}
+
+.subnav-tab {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  border: none;
+  border-radius: calc(var(--wm-radius-md) - 3px);
+  background: transparent;
+  color: var(--wm-text-2);
+  font-size: var(--wm-font-md);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--wm-duration-fast) var(--wm-ease-out),
+              color var(--wm-duration-fast) var(--wm-ease-out);
+}
+
+.subnav-tab.active {
+  background: var(--wm-primary-50);
+  color: var(--wm-primary);
+  font-weight: 600;
+}
+
+.subnav-count {
+  font-size: var(--wm-font-xs);
+  color: var(--wm-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.subnav-rate {
+  padding: 1px 6px;
+  border-radius: var(--wm-radius-full);
+  background: rgba(255, 149, 0, 0.12);
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.dish--clickable {
+  cursor: pointer;
+  transition: background var(--wm-duration-fast) var(--wm-ease-out);
+}
+
+.dish--clickable:active {
+  background: var(--wm-bg-subtle);
+}
+
+.dish-detail-hint {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--wm-primary);
+  font-weight: 500;
+}
+
+.reviews-entry {
+  margin: var(--wm-space-3) var(--wm-space-4) 0;
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--wm-surface);
+  border-radius: var(--wm-radius-lg);
+  border: 0.5px solid var(--wm-hairline);
+  box-shadow: var(--wm-shadow-1);
+  cursor: pointer;
+}
+
+.reviews-entry:active {
+  background: var(--wm-bg-subtle);
+}
+
+.re-left {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.re-title {
+  font-size: var(--wm-font-md);
+  font-weight: 600;
+  color: var(--wm-text-1);
+}
+
+.re-score {
+  font-size: var(--wm-font-xs);
+  color: var(--wm-text-3);
+}
+
+.re-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: var(--wm-font-sm);
+  color: var(--wm-primary);
+  font-weight: 600;
+  white-space: nowrap;
 }
 </style>

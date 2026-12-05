@@ -25,7 +25,9 @@ public class SchemaInitializer implements CommandLineRunner {
             ensureBidHallTables();
             ensureShopTrafficTable();
             ensureDishFavoriteTable();
-            log.info("[SchemaInitializer] 增量表结构校验完成（hall_offer / hall_winner / shop_traffic_event / dish_favorite）");
+            ensureChatMessageCardsColumn();
+            ensureDishRichColumns();
+            log.info("[SchemaInitializer] 增量表结构校验完成（hall_offer / hall_winner / shop_traffic_event / dish_favorite / chat_message.cards_json / dish 富详情列）");
         } catch (Exception e) {
             log.warn("[SchemaInitializer] 自动建表校验异常（不影响已有功能启动）: {}", e.getMessage());
         }
@@ -92,5 +94,34 @@ public class SchemaInitializer implements CommandLineRunner {
                   KEY idx_user_time (user_id, created_at)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户菜品收藏'
                 """);
+    }
+
+    private void ensureChatMessageCardsColumn() {
+        Integer exists = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'chat_message' AND COLUMN_NAME = 'cards_json'
+                """, Integer.class);
+        if (exists != null && exists == 0) {
+            jdbcTemplate.execute("ALTER TABLE chat_message ADD COLUMN cards_json LONGTEXT NULL COMMENT 'AI交互卡片JSON快照'");
+        }
+    }
+
+    private void ensureDishRichColumns() {
+        ensureColumn("dish", "ingredients", "VARCHAR(500) NULL COMMENT '主要用料'");
+        ensureColumn("dish", "portion", "VARCHAR(100) NULL COMMENT '份量规格'");
+        ensureColumn("dish", "flavor", "VARCHAR(100) NULL COMMENT '口味/辣度说明'");
+        ensureColumn("dish", "merchant_note", "VARCHAR(500) NULL COMMENT '商家注释/温馨提示'");
+        ensureColumn("dish", "detail_images", "LONGTEXT NULL COMMENT '商品实拍详情多图JSON数组'");
+        ensureColumn("dish", "combo_items", "LONGTEXT NULL COMMENT '套餐内容明细JSON数组'");
+    }
+
+    private void ensureColumn(String table, String column, String definition) {
+        Integer exists = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?
+                """, Integer.class, table, column);
+        if (exists != null && exists == 0) {
+            jdbcTemplate.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
+        }
     }
 }

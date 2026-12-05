@@ -33,7 +33,7 @@ class PricingServiceTest {
         lenient().when(sysConfigService.getDouble(PricingService.KEY_BASE_FEE, 3.0)).thenReturn(3.0);
         lenient().when(sysConfigService.getDouble(PricingService.KEY_PER_KM_FEE, 1.5)).thenReturn(1.5);
         lenient().when(sysConfigService.getDouble(PricingService.KEY_FREE_DISTANCE, 1.0)).thenReturn(1.0);
-        lenient().when(sysConfigService.getDouble(PricingService.KEY_MAX_FEE, 0)).thenReturn(0.0);
+        lenient().when(sysConfigService.getDouble(PricingService.KEY_MAX_FEE, 15.0)).thenReturn(15.0);
         lenient().when(sysConfigService.getDouble(PricingService.KEY_MERCHANT_RATE, 0.1)).thenReturn(0.1);
         lenient().when(sysConfigService.getDouble(PricingService.KEY_RIDER_RATE, 0.05)).thenReturn(0.05);
     }
@@ -67,13 +67,20 @@ class PricingServiceTest {
     @Test
     @DisplayName("上限生效：max_fee=10 时 20km 也只收 10.00")
     void deliveryFee_capped() {
-        when(sysConfigService.getDouble(PricingService.KEY_MAX_FEE, 0)).thenReturn(10.0);
+        when(sysConfigService.getDouble(PricingService.KEY_MAX_FEE, 15.0)).thenReturn(10.0);
         assertEquals("10.00", pricing.deliveryFee(20.0).toPlainString());
     }
 
     @Test
-    @DisplayName("上限为 0 表示不限制：20km → 31.50")
+    @DisplayName("默认封顶 15 元生效：超长距离不会算出天价配送费")
+    void deliveryFee_defaultCap() {
+        assertEquals("15.00", pricing.deliveryFee(1893.3).toPlainString());
+    }
+
+    @Test
+    @DisplayName("显式设上限为 0 表示不限制：20km → 31.50")
     void deliveryFee_noCap() {
+        when(sysConfigService.getDouble(PricingService.KEY_MAX_FEE, 15.0)).thenReturn(0.0);
         assertEquals("31.50", pricing.deliveryFee(20.0).toPlainString());
     }
 

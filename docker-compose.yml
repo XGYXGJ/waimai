@@ -1,12 +1,7 @@
 services:
   # 本项目日常开发用的是「宿主机自带的 MySQL」（数据全在里面），
-  # 这个容器只是备用的空库，正常不需要启动。
-  #
-  # 宿主机端口特意映射到 3307 而不是 3306：ai 服务写了 depends_on: mysql，
-  # 所以任何 `docker compose up -d` 都会顺手把它拉起来，若还是 3306 就会和
-  # 本机 MySQL 抢端口，报 "ports are not available" 并中断整条启动流程。
-  # 想用这个容器：docker compose up -d mysql，连接串改 127.0.0.1:3307
-  # 只想重建 AI 服务而不白拉这个容器：docker compose up -d --no-deps ai
+  # 这个容器仅用于 Docker 一键部署环境，宿主机端口映射到 3307 避免与本机 3306 冲突。
+  # 开发期只需启动依赖容器：docker compose up -d redis rabbitmq
   mysql:
     image: mysql:8.0
     container_name: waimai-mysql
@@ -48,6 +43,15 @@ services:
       AMAP_WEB_KEY: ${AMAP_WEB_KEY:-}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-aliyun-oss}
+      STORAGE_PREFER_ONLINE: ${STORAGE_PREFER_ONLINE:-true}
+      OSS_ENABLED: ${OSS_ENABLED:-true}
+      OSS_ENDPOINT: ${OSS_ENDPOINT:-}
+      OSS_BUCKET: ${OSS_BUCKET:-}
+      OSS_DOMAIN: ${OSS_DOMAIN:-}
+      OSS_PREFIX: ${OSS_PREFIX:-waimai/}
+      OSS_ACCESS_KEY_ID: ${OSS_ACCESS_KEY_ID:-}
+      OSS_ACCESS_KEY_SECRET: ${OSS_ACCESS_KEY_SECRET:-}
     volumes: ["./uploads:/app/uploads"]
 
   nginx:
