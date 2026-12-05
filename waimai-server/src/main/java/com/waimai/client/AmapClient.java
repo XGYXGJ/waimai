@@ -87,7 +87,7 @@ public class AmapClient {
                 return List.of();
             }
             List<double[]> points = new ArrayList<>();
-            JsonNode steps = root.path("data").path("paths").get(0).path("steps");
+            JsonNode steps = root.path("data").path("paths").path(0).path("steps");
             if (steps == null || !steps.isArray()) return List.of();
             for (JsonNode step : steps) {
                 String polyline = step.path("polyline").asText("");

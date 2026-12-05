@@ -5,16 +5,49 @@ export const apiLogin = (phone: string, password: string, remember = false) =>
 
 export const apiDashboard = () => get('/admin/dashboard');
 
-export const apiMerchants = (auditStatus?: number, page = 1, size = 10) => get('/admin/merchants', { auditStatus, page, size });
+export const apiMerchants = (params: {
+  auditStatus?: number;
+  openStatus?: number;
+  keyword?: string;
+  sort?: string;
+  page?: number;
+  size?: number;
+} = {}) => get('/admin/merchants', params);
 export const apiAuditMerchant = (id: number, pass: boolean, remark?: string) => put(`/admin/merchants/${id}/audit`, { pass, remark });
+export const apiMerchantDetail = (id: number) => get(`/admin/merchants/${id}/detail`);
 
-export const apiUsers = (role?: string, page = 1, size = 10) => get('/admin/users', { role, page, size });
+export const apiUsers = (params: {
+  role?: string;
+  keyword?: string;
+  status?: number;
+  orderFilter?: string;
+  sort?: string;
+  page?: number;
+  size?: number;
+} = {}) => get('/admin/users', params);
+export const apiUserDetail = (id: number) => get(`/admin/users/${id}/detail`);
 export const apiUserStatus = (id: number, status: number) => put(`/admin/users/${id}/status`, null, { params: { status } });
 
-export const apiRiders = (auditStatus?: number, page = 1, size = 10) => get('/admin/riders', { auditStatus, page, size });
+export const apiRiders = (params: {
+  auditStatus?: number;
+  workStatus?: number;
+  keyword?: string;
+  page?: number;
+  size?: number;
+} = {}) => get('/admin/riders', params);
+export const apiRiderDetail = (id: number) => get(`/admin/riders/${id}/detail`);
 export const apiAuditRider = (id: number, pass: boolean) => put(`/admin/riders/${id}/audit`, { pass });
 
-export const apiOrders = (keyword?: string, status?: string, page = 1, size = 10) => get('/admin/orders', { keyword, status, page, size });
+export const apiOrders = (params: {
+  keyword?: string;
+  status?: string;
+  merchantId?: number;
+  startDate?: string;
+  endDate?: string;
+  page?: number;
+  size?: number;
+} = {}) => get('/admin/orders', params);
+export const apiOrderDetail = (id: number) => get(`/admin/orders/${id}/detail`);
 export const apiRefund = (id: number) => put(`/admin/orders/${id}/refund`);
 
 export const apiReviews = (merchantId?: number, page = 1, size = 10) => get('/admin/reviews', { merchantId, page, size });
@@ -47,3 +80,7 @@ export const apiTestAiModelById = (id: number) => post(`/admin/ai-models/${id}/t
 export const apiAiModelCatalog = (data: any) => post('/admin/ai-models/catalog', data);
 /** 模型池运行状态：当前生效模型、各模型最近结果与冷却剩余 */
 export const apiAiModelStatus = () => get('/admin/ai-models/status');
+
+// ---- 店铺流量与转化分析 ----
+export const apiTrafficOverview = (days = 7, merchantId?: number) =>
+  get('/admin/traffic/overview', merchantId ? { days, merchantId } : { days });

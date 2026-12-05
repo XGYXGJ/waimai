@@ -48,6 +48,7 @@ export const apiBidHall = () => get('/merchant/hall');
 export const apiBidHallOffer = (amount: number) => post('/merchant/hall/offer', { amount });
 
 export const apiForecast = () => get('/merchant/forecast');
+export const apiTrafficOverview = (days = 7) => get('/merchant/traffic/overview', { days });
 
 export const apiReviews = () => get('/review/my');
 export const apiMerchantReviews = (merchantId: number) => get(`/review/merchant/${merchantId}`);

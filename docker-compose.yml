@@ -41,7 +41,13 @@ services:
       SPRING_PROFILES_ACTIVE: prod
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       AI_TOOL_INTERNAL_KEY: ${AI_TOOL_INTERNAL_KEY:-dev-ai-tool-key-123}
+      WAIMAI_JWT_SECRET: ${WAIMAI_JWT_SECRET:-waimai-jwt-secret-key-please-change-in-production-0123456789}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-waimai123}
+      AMAP_JS_KEY: ${AMAP_JS_KEY:-}
+      AMAP_SECURITY_CODE: ${AMAP_SECURITY_CODE:-}
+      AMAP_WEB_KEY: ${AMAP_WEB_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
     volumes: ["./uploads:/app/uploads"]
 
   nginx:

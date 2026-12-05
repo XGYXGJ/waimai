@@ -6,6 +6,12 @@ export const apiLogin = (phone: string, password: string, remember = false) =>
   post<{ accessToken: string; refreshToken: string }>('/auth/login', { phone, password, remember });
 export const apiRegister = (data: any) => post('/auth/register', data);
 export const apiMe = () => get('/auth/me');
+export const apiUpdateProfile = (data: {
+  nickname?: string;
+  avatar?: string;
+  oldPassword?: string;
+  newPassword?: string;
+}) => put('/user/profile', data);
 
 // 首页/商家
 export const apiHome = (lng?: number, lat?: number) => get('/merchant/home', { lng, lat });
@@ -21,6 +27,9 @@ export const apiRecommendFeedback = (logId: number, action: 'click' | 'order' = 
 
 // 竞价大厅（首页「本周星选」展示位，价高者得）
 export const apiHallWinners = () => get('/merchant/hall/winners');
+// 竞价广告点击回传（CPC 扣费）
+export const apiAdClick = (campaignId: number, position?: number) =>
+  post('/common/ad-click', null, { params: { campaignId, position } });
 
 // 购物车
 export const apiCartList = () => get<{ records: CartItem[]; merchantId?: number; deliveryFee?: number; packageFee?: number }>('/cart');
@@ -53,9 +62,11 @@ export const apiAddressSave = (data: any) => post('/user/address', data);
 export const apiAddressDelete = (id: number) => del(`/user/address/${id}`);
 export const apiAddressDefault = (id: number) => post(`/user/address/${id}/default`);
 
-// 收藏
+// 收藏（店铺 + 菜品）
 export const apiFavorites = () => get('/user/favorites');
 export const apiToggleFavorite = (merchantId: number) => post(`/user/favorite/${merchantId}`);
+export const apiToggleDishFavorite = (dishId: number) => post(`/user/favorite/dish/${dishId}`);
+export const apiFavoriteStatus = (merchantId: number) => get('/user/favorite/status', { merchantId });
 
 // 优惠券
 export const apiCouponHall = () => get('/coupon/hall');

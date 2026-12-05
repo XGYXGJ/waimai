@@ -1,19 +1,35 @@
 <template>
   <div class="merchant-detail">
-    <van-nav-bar :title="merchant.shopName || '商家详情'" left-arrow @click-left="$router.back()" />
+    <van-nav-bar :title="merchant.shopName || '商家详情'" left-arrow @click-left="$router.back()">
+      <template #right>
+        <button
+          type="button"
+          class="nav-fav-btn pressable"
+          :class="{ active: merchantFavorited }"
+          :aria-label="merchantFavorited ? '取消收藏店铺' : '收藏店铺'"
+          @click="toggleShopFav"
+        >
+          <van-icon :name="merchantFavorited ? 'star' : 'star-o'" size="16" />
+          <span>{{ merchantFavorited ? '已收藏' : '收藏' }}</span>
+        </button>
+      </template>
+    </van-nav-bar>
 
     <header class="shop" v-if="merchant.id">
       <div class="shop-main">
-        <div class="shop-logo" aria-hidden="true">{{ (merchant.shopName || '商')[0] }}</div>
+        <div class="shop-logo" :style="thumbStyle(merchant.logo || merchant.cover, merchant.id)" aria-hidden="true">
+          <span v-if="!merchant.logo && !merchant.cover">{{ (merchant.shopName || '商')[0] }}</span>
+          <span class="shop-brand-flag">品牌</span>
+        </div>
         <div class="shop-info">
-          <h1 class="shop-name">{{ merchant.shopName }}</h1>
+          <div class="shop-title-row">
+            <h1 class="shop-name">{{ merchant.shopName }}</h1>
+            <span class="shop-delivery-chip">平台专送</span>
+          </div>
           <div class="shop-rate">
-            <span class="shop-score">{{ merchant.rating || 4.5 }}</span>
-            <van-icon name="star" size="11" class="shop-star" />
-            <span class="dot">·</span>
-            <span>月售 {{ merchant.monthlySales || 0 }}</span>
-            <span class="dot">·</span>
-            <span>{{ merchant.businessHours || '营业中' }}</span>
+            <span class="shop-score">{{ Number(merchant.rating || 4.6).toFixed(1) }}分</span>
+            <span class="shop-amber-pill">月售 {{ merchant.monthlySales || 0 }}</span>
+            <span class="shop-hours">{{ merchant.businessHours || '营业中' }}</span>
           </div>
           <div class="shop-ship">
             <span>起送 ¥{{ Number(merchant.minOrderAmount || 0).toFixed(2) }}</span>
@@ -24,6 +40,12 @@
               <span>范围 {{ merchant.deliveryRadiusKm }} km</span>
             </template>
           </div>
+          <div class="shop-coupons" v-if="shopCoupons.length">
+            <span class="shop-coupon-tag" v-for="c in shopCoupons.slice(0, 3)" :key="c.couponId || c.id">
+              <van-icon name="coupon-o" size="11" />
+              {{ couponTagText(c) }}
+            </span>
+          </div>
         </div>
       </div>
       <div class="shop-notice" v-if="merchant.notice">
@@ -32,14 +54,49 @@
       </div>
     </header>
 
+    <!-- 吸顶毛玻璃分类快捷切换条 -->
+    <nav class="cat-tabs no-scrollbar" v-if="dishCategories.length > 1">
+      <button
+        v-for="cat in dishCategories"
+        :key="cat.id"
+        type="button"
+        class="cat-tab pressable"
+        :class="{ active: activeCatId === cat.id }"
+        @click="jumpCategory(cat.id)"
+      >{{ cat.name }}</button>
+    </nav>
+
     <!-- 菜品列表（按分类） -->
-    <section class="cat-block" v-for="cat in dishCategories" :key="cat.id">
+    <section
+      class="cat-block"
+      v-for="cat in dishCategories"
+      :key="cat.id"
+      :id="`cat-sec-${cat.id}`"
+    >
       <h2 class="cat-title">{{ cat.name }}</h2>
       <article class="dish" v-for="d in dishesByCategory(cat.id)" :key="d.id">
-        <div class="dish-img" aria-hidden="true">{{ (d.name || '菜')[0] }}</div>
+        <div class="dish-img" :style="thumbStyle(d.image, d.id)" aria-hidden="true">
+          <span v-if="!d.image" class="dish-initial">{{ (d.name || '菜')[0] }}</span>
+          <span v-if="d.isRecommend === 1" class="dish-sign-badge">招牌</span>
+        </div>
         <div class="dish-body">
-          <h3 class="dish-name">{{ d.name }}</h3>
-          <p class="dish-desc">{{ d.description }}</p>
+          <div class="dish-head-row">
+            <h3 class="dish-name">{{ d.name }}</h3>
+            <button
+              type="button"
+              class="dish-fav-btn pressable"
+              :class="{ active: isDishFavorited(d.id) }"
+              :aria-label="isDishFavorited(d.id) ? '取消收藏菜品' : '收藏菜品'"
+              @click.stop="toggleDishFav(d)"
+            >
+              <van-icon :name="isDishFavorited(d.id) ? 'like' : 'like-o'" size="15" />
+            </button>
+          </div>
+          <p class="dish-desc">{{ d.description || '精选食材，新鲜现做' }}</p>
+          <div class="dish-meta">
+            <span>月售 {{ d.monthlySales || 0 }}</span>
+            <span v-if="d.stock != null && d.stock <= 10" class="stock-low">仅剩 {{ d.stock }} 份</span>
+          </div>
           <div class="dish-foot">
             <div class="dish-price-wrap">
               <span class="price">{{ d.price }}</span>
@@ -47,6 +104,8 @@
               <span v-if="d.originalPrice > d.price" class="discount-tag">{{ discountLabel(d) }}</span>
             </div>
             <van-stepper
+              theme="round"
+              button-size="24"
               :model-value="cartQty(d.id)"
               :min="0"
               :max="maxQty(d)"
@@ -107,17 +166,91 @@ import { useRoute, useRouter } from 'vue-router';
 import { showToast, showConfirmDialog } from 'vant';
 import {
   apiMerchantDetail, apiCartUpdate, apiCartList, apiCartClear, apiMerchantReviews,
+  apiToggleFavorite, apiToggleDishFavorite, apiFavoriteStatus,
 } from '@/api';
 import type { Dish } from '@waimai/shared';
+import { normalizeSource, rememberShopSource, trackTrafficEvent } from '@/utils/traffic';
 
 const route = useRoute();
 const router = useRouter();
 const merchantId = Number(route.params.id);
+const entrySource = normalizeSource(route.query.source);
 
 const merchant = ref<any>({});
+const shopCoupons = ref<any[]>([]);
 const dishCategories = ref<any[]>([]);
+const activeCatId = ref<number | null>(null);
 const dishes = ref<Dish[]>([]);
 const reviews = ref<any>({ records: [], avgRating: 0, total: 0, goodRate: 0 });
+const merchantFavorited = ref(false);
+const favoritedDishIds = ref<Set<number>>(new Set());
+
+function isDishFavorited(dishId: number) {
+  return favoritedDishIds.value.has(dishId);
+}
+
+async function loadFavoriteStatus() {
+  try {
+    const res: any = await apiFavoriteStatus(merchantId);
+    merchantFavorited.value = !!res?.merchantFavorited;
+    favoritedDishIds.value = new Set((res?.favoritedDishIds || []).map((id: any) => Number(id)));
+  } catch {
+    /* 未登录静默忽略 */
+  }
+}
+
+async function toggleShopFav() {
+  try {
+    const res: any = await apiToggleFavorite(merchantId);
+    merchantFavorited.value = !!res?.favorited;
+    showToast(merchantFavorited.value ? '已收藏店铺' : '已取消店铺收藏');
+  } catch (e: any) {
+    showToast(e?.message || '请先登录后收藏');
+  }
+}
+
+async function toggleDishFav(d: Dish) {
+  try {
+    const res: any = await apiToggleDishFavorite(d.id);
+    const next = new Set(favoritedDishIds.value);
+    if (res?.favorited) next.add(d.id);
+    else next.delete(d.id);
+    favoritedDishIds.value = next;
+    showToast(res?.favorited ? `已收藏「${d.name}」` : '已取消菜品收藏');
+  } catch (e: any) {
+    showToast(e?.message || '请先登录后收藏');
+  }
+}
+
+const FALLBACK_BG = [
+  'linear-gradient(135deg, #fff1eb 0%, #ffd8c2 100%)',
+  'linear-gradient(135deg, #fff5e1 0%, #ffe0a3 100%)',
+  'linear-gradient(135deg, #f0f7ff 0%, #d2e7ff 100%)',
+  'linear-gradient(135deg, #eefaf2 0%, #c8efd5 100%)',
+];
+
+function thumbStyle(img?: string, seed = 0) {
+  if (img) {
+    return { backgroundImage: `url(${img})`, backgroundSize: 'cover', backgroundPosition: 'center' };
+  }
+  return { background: FALLBACK_BG[Math.abs(Number(seed || 0)) % FALLBACK_BG.length] };
+}
+
+function couponTagText(c: any) {
+  if (c.type === 'DISCOUNT' && c.discountRate) {
+    return `${(Number(c.discountRate) * 10).toFixed(1)}折券`;
+  }
+  if (c.discountAmount) {
+    return `满${Number(c.thresholdAmount || 0)}减${Number(c.discountAmount)}`;
+  }
+  return c.name || '店铺红包';
+}
+
+function jumpCategory(catId: number) {
+  activeCatId.value = catId;
+  const el = document.getElementById(`cat-sec-${catId}`);
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
 
 /**
  * 购物车数量。必须是「进页面时从后端拉回来」的，不能只靠点 stepper 累积——
@@ -183,6 +316,9 @@ async function changeQty(d: Dish, v: number) {
   try {
     await apiCartUpdate(d.id, qty);
     otherShopCart.value = null;
+    if (qty > old) {
+      trackTrafficEvent({ merchantId, eventType: 'CART_ADD', source: entrySource, dishId: d.id });
+    }
   } catch (e: any) {
     setQty(d.id, old); // 失败回滚，避免显示和实际不一致
     const msg = e?.message || '操作失败';
@@ -263,14 +399,19 @@ async function loadCart() {
 }
 
 async function load() {
+  rememberShopSource(merchantId, entrySource);
+  trackTrafficEvent({ merchantId, eventType: 'ENTER', source: entrySource });
   try {
     const data: any = await apiMerchantDetail(merchantId);
     // 后端 /merchant/{id} 返回的是「扁平」的商家 VO（categories/dishes 平铺在同一层），
     // 不是 { merchant: {...} }。写成 data.merchant 时永远是 undefined，
     // 导致店名/评分/营业时间/公告整块不渲染。
     merchant.value = data.merchant || data || {};
+    shopCoupons.value = data.coupons || [];
     dishCategories.value = data.categories || [];
+    activeCatId.value = dishCategories.value[0]?.id ?? null;
     dishes.value = data.dishes || [];
+    loadFavoriteStatus();
   } catch (e: any) {
     showToast(e.message);
   }
@@ -310,17 +451,30 @@ onMounted(load);
 }
 
 .shop-logo {
-  flex: 0 0 60px;
-  width: 60px;
-  height: 60px;
+  position: relative;
+  flex: 0 0 70px;
+  width: 70px;
+  height: 70px;
   display: grid;
   place-items: center;
-  border-radius: var(--wm-radius-md);
-  background: linear-gradient(150deg, var(--wm-primary-light), var(--wm-primary));
-  color: #fff;
-  font-size: var(--wm-font-2xl);
-  font-weight: 600;
-  box-shadow: var(--wm-shadow-1);
+  border-radius: 14px;
+  overflow: hidden;
+  color: rgba(28, 28, 30, 0.72);
+  font-size: 26px;
+  font-weight: 700;
+  border: 0.5px solid var(--wm-hairline);
+}
+
+.shop-brand-flag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 2px 6px;
+  border-bottom-right-radius: 8px;
+  background: linear-gradient(135deg, #2c241b 0%, #4a3a26 100%);
+  color: #f7d794;
+  font-size: 10px;
+  font-weight: 700;
 }
 
 .shop-info {
@@ -328,11 +482,33 @@ onMounted(load);
   min-width: 0;
 }
 
+.shop-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .shop-name {
-  font-size: var(--wm-font-xl);
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   line-height: var(--wm-leading-tight);
   color: var(--wm-text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shop-delivery-chip {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 0.5px solid rgba(0, 122, 255, 0.35);
+  background: rgba(0, 122, 255, 0.06);
+  color: #007aff;
+  font-size: 10px;
+  font-weight: 500;
 }
 
 .shop-rate,
@@ -340,20 +516,54 @@ onMounted(load);
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--wm-space-1);
-  margin-top: var(--wm-space-2);
-  font-size: var(--wm-font-sm);
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 12px;
   color: var(--wm-text-3);
+  font-variant-numeric: tabular-nums;
 }
 
 .shop-ship {
-  margin-top: var(--wm-space-1);
+  margin-top: 4px;
 }
 
-.shop-score,
-.shop-star {
-  color: var(--wm-primary);
-  font-weight: 600;
+.shop-score {
+  color: var(--wm-amber);
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.shop-amber-pill {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--wm-amber-bg);
+  color: var(--wm-amber-text);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.shop-hours {
+  font-size: 11px;
+  color: var(--wm-text-3);
+}
+
+.shop-coupons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.shop-coupon-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 0.5px solid rgba(255, 59, 48, 0.32);
+  background: rgba(255, 59, 48, 0.04);
+  color: #d93025;
+  font-size: 11px;
 }
 
 .dot {
@@ -364,12 +574,12 @@ onMounted(load);
   display: flex;
   align-items: flex-start;
   gap: var(--wm-space-2);
-  margin-top: var(--wm-space-3);
-  padding: var(--wm-space-2) var(--wm-space-3);
-  border-radius: var(--wm-radius-md);
-  background: var(--wm-primary-50);
-  color: var(--wm-primary-dark);
-  font-size: var(--wm-font-sm);
+  margin-top: 12px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--wm-amber-bg);
+  color: var(--wm-amber-text);
+  font-size: 12px;
   line-height: var(--wm-leading-normal);
 }
 
@@ -378,27 +588,64 @@ onMounted(load);
   flex-shrink: 0;
 }
 
+/* ---------------- 吸顶分类切换条 ---------------- */
+.cat-tabs {
+  position: sticky;
+  top: 46px;
+  z-index: 15;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 8px 12px;
+  background: var(--wm-material-bg);
+  backdrop-filter: var(--wm-material-blur);
+  -webkit-backdrop-filter: var(--wm-material-blur);
+  border-bottom: 0.5px solid var(--wm-hairline);
+}
+
+.cat-tab {
+  flex: 0 0 auto;
+  border: none;
+  padding: 6px 13px;
+  border-radius: var(--wm-radius-full);
+  background: var(--wm-bg-fill);
+  color: var(--wm-text-2);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.cat-tab.active {
+  background: var(--wm-primary);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(255, 59, 48, 0.25);
+}
+
 /* ---------------- 菜品 ---------------- */
 .cat-block {
-  margin: var(--wm-space-3);
-  padding: var(--wm-space-2) var(--wm-space-4) var(--wm-space-4);
+  margin: 10px 12px;
+  padding: 6px 14px 12px;
   background: var(--wm-bg-card);
-  border-radius: var(--wm-radius-lg);
+  border-radius: 18px;
+  border: 0.5px solid var(--wm-hairline);
   box-shadow: var(--wm-shadow-1);
+  scroll-margin-top: 98px;
 }
 
 .cat-title {
-  padding: var(--wm-space-3) 0 var(--wm-space-2);
-  font-size: var(--wm-font-md);
-  font-weight: 600;
+  padding: 10px 0 8px;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
   color: var(--wm-text-1);
 }
 
 .dish {
   display: flex;
-  gap: var(--wm-space-3);
-  padding: var(--wm-space-3) 0;
-  border-top: 1px solid var(--wm-border);
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 0.5px solid var(--wm-hairline);
 }
 
 .dish:first-of-type {
@@ -406,35 +653,120 @@ onMounted(load);
 }
 
 .dish-img {
-  flex: 0 0 64px;
-  width: 64px;
-  height: 64px;
+  position: relative;
+  flex: 0 0 84px;
+  width: 84px;
+  height: 84px;
   display: grid;
   place-items: center;
-  border-radius: var(--wm-radius-md);
-  background: var(--wm-primary-50);
-  color: var(--wm-primary);
-  font-size: var(--wm-font-2xl);
+  border-radius: 12px;
+  overflow: hidden;
+  border: 0.5px solid var(--wm-hairline);
+}
+
+.dish-initial {
+  font-size: 26px;
+  font-weight: 700;
+  color: rgba(28, 28, 30, 0.45);
+}
+
+.dish-sign-badge {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: linear-gradient(90deg, #ff3b30, #ff6230);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
 }
 
 .dish-body {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .dish-name {
-  font-size: var(--wm-font-md);
+  margin: 0;
+  font-size: 15px;
   font-weight: 600;
   color: var(--wm-text-1);
+  letter-spacing: -0.01em;
+  flex: 1;
+  min-width: 0;
+}
+
+.dish-head-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.nav-fav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 0.5px solid var(--wm-hairline);
+  background: rgba(60, 60, 67, 0.06);
+  color: var(--wm-text-2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.nav-fav-btn.active {
+  background: rgba(255, 149, 0, 0.14);
+  border-color: rgba(255, 149, 0, 0.35);
+  color: #d47a00;
+}
+
+.dish-fav-btn {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(60, 60, 67, 0.05);
+  color: var(--wm-text-4);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.dish-fav-btn.active {
+  background: rgba(255, 59, 48, 0.12);
+  color: #ff3b30;
 }
 
 .dish-desc {
-  margin: var(--wm-space-1) 0 0;
+  margin: 3px 0 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--wm-font-sm);
+  font-size: 12px;
   color: var(--wm-text-3);
+}
+
+.dish-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--wm-text-4);
+  font-variant-numeric: tabular-nums;
+}
+
+.stock-low {
+  color: var(--wm-primary);
+  font-weight: 600;
 }
 
 .dish-foot {
@@ -442,33 +774,37 @@ onMounted(load);
   align-items: center;
   justify-content: space-between;
   gap: var(--wm-space-2);
-  margin-top: var(--wm-space-2);
+  margin-top: auto;
+  padding-top: 6px;
 }
 
 .dish-price-wrap {
   display: flex;
-  align-items: center;
-  gap: var(--wm-space-2);
+  align-items: baseline;
+  gap: 5px;
   min-width: 0;
 }
 
 .dish-price-wrap .price {
-  font-size: var(--wm-font-lg);
+  font-size: 17px;
 }
 
 .origin-price {
-  font-size: var(--wm-font-sm);
+  font-size: 12px;
   color: var(--wm-text-4);
   text-decoration: line-through;
+  font-variant-numeric: tabular-nums;
 }
 
 .discount-tag {
-  padding: 1px var(--wm-space-2);
-  border: 1px solid var(--wm-primary-200);
-  border-radius: var(--wm-radius-sm);
+  padding: 1px 5px;
+  border: 0.5px solid rgba(255, 59, 48, 0.32);
+  background: var(--wm-primary-50);
+  border-radius: 5px;
   color: var(--wm-primary);
-  font-size: var(--wm-font-xs);
-  line-height: 16px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
 }
 
 /* ---------------- 其他商家的购物车提示 ---------------- */
@@ -477,20 +813,21 @@ onMounted(load);
   align-items: center;
   justify-content: space-between;
   gap: var(--wm-space-2);
-  margin: var(--wm-space-3);
-  padding: var(--wm-space-3);
-  border-radius: var(--wm-radius-md);
-  background: var(--wm-primary-50);
-  color: var(--wm-primary-dark);
-  font-size: var(--wm-font-sm);
+  margin: 10px 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--wm-amber-bg);
+  color: var(--wm-amber-text);
+  font-size: 13px;
 }
 
 /* ---------------- 评价 ---------------- */
 .reviews {
-  margin: var(--wm-space-3);
-  padding: var(--wm-space-4);
+  margin: 10px 12px;
+  padding: 14px 16px;
   background: var(--wm-bg-card);
-  border-radius: var(--wm-radius-lg);
+  border-radius: 18px;
+  border: 0.5px solid var(--wm-hairline);
   box-shadow: var(--wm-shadow-1);
 }
 

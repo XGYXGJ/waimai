@@ -5,45 +5,46 @@
         <van-icon name="service-o" size="18" @click="router.push('/me')" />
       </template>
     </van-nav-bar>
-    <div class="order-card" v-for="o in orders" :key="o.orderId">
-      <div class="card-head">
-        <span class="shop-name">{{ o.merchantName || '未知商家' }}</span>
-        <span class="order-no">{{ o.orderNo }}</span>
-      </div>
+    <div class="order-grid">
+      <article class="order-card" v-for="o in orders" :key="o.orderId">
+        <div class="card-head">
+          <span class="shop-name">{{ o.merchantName || '未知商家' }}</span>
+          <span class="done-pill" :class="o.status === 'DELIVERED' ? 'done-pill--ok' : ''">
+            {{ statusText(o.status) }}
+          </span>
+        </div>
 
-      <div class="card-addr">
-        <div class="addr-line">
-          <van-icon name="location-o" class="ico" />
-          <span class="addr-text">{{ o.addressText || '未填写收货地址' }}</span>
+        <div class="route-box">
+          <div class="addr-line">
+            <van-icon name="location-o" class="ico" />
+            <span class="addr-text">{{ o.addressText || '未填写收货地址' }}</span>
+          </div>
+          <div class="addr-line addr-sub" v-if="o.contact || o.phone">
+            <van-icon name="phone-o" class="ico" />
+            <span class="addr-text">{{ o.contact || '匿名' }} {{ o.phone }}</span>
+          </div>
         </div>
-        <div class="addr-line" v-if="o.contact || o.phone">
-          <van-icon name="phone-o" class="ico" />
-          <span class="addr-text">{{ o.contact || '匿名' }} {{ o.phone }}</span>
-        </div>
-      </div>
 
-      <div class="fee-row">
-        <div class="fee">
-          <span class="fee-label">配送费</span>
-          <span class="fee-value">{{ formatMoney(o.deliveryFee) }}</span>
+        <div class="fee-row">
+          <div class="fee">
+            <span class="fee-label">配送费</span>
+            <span class="fee-value">{{ formatMoney(o.deliveryFee) }}</span>
+          </div>
+          <div class="fee">
+            <span class="fee-label">配送里程</span>
+            <span class="fee-value">{{ o.distanceKm == null ? '—' : formatDistance(o.distanceKm) }}</span>
+          </div>
+          <div class="fee income">
+            <span class="fee-label">本单到手</span>
+            <span class="fee-value">{{ formatMoney(o.riderIncome) }}</span>
+          </div>
         </div>
-        <div class="fee">
-          <span class="fee-label">配送里程</span>
-          <span class="fee-value">{{ o.distanceKm == null ? '—' : formatDistance(o.distanceKm) }}</span>
-        </div>
-        <div class="fee income">
-          <span class="fee-label">本单到手</span>
-          <span class="fee-value">{{ formatMoney(o.riderIncome) }}</span>
-        </div>
-      </div>
 
-      <div class="card-foot">
-        <span class="time">{{ formatDateTime(o.deliveredTime || o.createdAt) }}</span>
-        <!-- Vant 4 只有 default/primary/success/danger/warning，没有 info -->
-        <van-tag :type="o.status === 'DELIVERED' ? 'success' : 'default'">
-          {{ statusText(o.status) }}
-        </van-tag>
-      </div>
+        <div class="card-foot">
+          <span class="order-no">{{ o.orderNo }}</span>
+          <span class="time">{{ formatDateTime(o.deliveredTime || o.createdAt) }}</span>
+        </div>
+      </article>
     </div>
     <van-empty v-if="!orders.length && !loadFailed" description="暂无历史订单" />
     <div v-if="loadFailed" class="load-failed">
@@ -91,98 +92,142 @@ onMounted(load);
 </script>
 
 <style scoped>
-/* tabbar 是 fixed 的：页面必须留出它的高度 + 安全区 */
 .history {
   min-height: 100vh;
-  padding-bottom: calc(60px + env(safe-area-inset-bottom));
-  background: #f5f5f5;
+  padding-bottom: calc(74px + env(safe-area-inset-bottom));
+  background: var(--rider-bg-page);
 }
+
+.order-grid {
+  padding: 12px 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .order-card {
-  background: #fff;
-  margin: 10px 12px;
-  border-radius: 10px;
-  padding: 14px;
+  background: var(--rider-bg-card);
+  border-radius: var(--rider-radius-lg);
+  padding: 15px 14px 13px;
+  border: 0.5px solid var(--rider-hairline);
+  box-shadow: var(--rider-shadow-1);
 }
+
 .card-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
+  margin-bottom: 10px;
 }
+
 .shop-name {
   font-size: 15px;
-  font-weight: 600;
-  color: #222;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--rider-text-1);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.order-no {
-  color: #999;
-  font-size: 12px;
+
+.done-pill {
   flex-shrink: 0;
+  padding: 2px 9px;
+  border-radius: var(--rider-radius-full);
+  background: var(--rider-bg-fill);
+  color: var(--rider-text-3);
+  font-size: 11px;
+  font-weight: 600;
 }
 
-.card-addr {
-  margin: 10px 0;
+.done-pill--ok {
+  background: var(--rider-primary-50);
+  color: var(--rider-primary-dark);
 }
+
+.route-box {
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--rider-bg-page);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .addr-line {
   display: flex;
-  gap: 4px;
-  color: #333;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--rider-text-2);
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 1.45;
 }
-.addr-line + .addr-line {
-  margin-top: 2px;
+
+.addr-sub {
+  font-size: 12px;
+  color: var(--rider-text-3);
 }
+
 .ico {
   flex-shrink: 0;
   margin-top: 2px;
-  color: #999;
+  color: var(--rider-text-4);
 }
+
 .addr-text {
   word-break: break-all;
 }
 
 .fee-row {
   display: flex;
-  background: #f7f8fa;
-  border-radius: 8px;
-  padding: 8px 10px;
+  margin: 11px 0;
+  padding: 10px 0;
+  border-top: 0.5px solid var(--rider-hairline);
+  border-bottom: 0.5px solid var(--rider-hairline);
 }
+
 .fee {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 3px;
 }
+
 .fee + .fee {
-  border-left: 1px solid #ebedf0;
-  padding-left: 10px;
+  border-left: 0.5px solid var(--rider-hairline);
 }
+
 .fee-label {
   font-size: 11px;
-  color: #999;
+  color: var(--rider-text-3);
 }
+
 .fee-value {
   font-size: 14px;
-  font-weight: 600;
-  color: #222;
+  font-weight: 700;
+  color: var(--rider-text-1);
+  font-variant-numeric: tabular-nums;
 }
+
 .fee.income .fee-value {
-  color: #07c160;
+  color: var(--rider-primary);
+  font-size: 16px;
 }
 
 .card-foot {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-top: 12px;
+  gap: 8px;
 }
+
+.order-no,
 .time {
-  color: #999;
+  color: var(--rider-text-4);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .load-failed {
@@ -191,5 +236,13 @@ onMounted(load);
   align-items: center;
   gap: 10px;
   padding: 20px 0;
+}
+
+@media (min-width: 768px) {
+  .order-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
 }
 </style>

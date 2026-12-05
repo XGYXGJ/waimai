@@ -358,11 +358,11 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 7px 14px;
+  padding: 10px 14px;
   font-size: 12px;
-  color: #555;
-  background: #fff;
-  border-bottom: 1px solid #eee;
+  color: var(--rider-text-2);
+  background: var(--rider-bg-card);
+  border-bottom: 0.5px solid var(--rider-hairline);
 }
 .lg {
   display: inline-flex;
@@ -375,15 +375,16 @@ onUnmounted(() => {
   border-radius: 50%;
 }
 .dot.self {
-  background: #1989fa;
+  background: var(--rider-blue);
 }
 .dot.user {
-  background: #ee0a24;
+  background: var(--rider-danger);
 }
 .dist {
   margin-left: auto;
-  color: #07c160;
-  font-weight: 600;
+  color: var(--rider-primary-dark);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .map-controls {
@@ -391,26 +392,28 @@ onUnmounted(() => {
 }
 .status-text {
   text-align: center;
-  color: #999;
-  font-size: 13px;
-  margin-top: 8px;
+  color: var(--rider-text-3);
+  font-size: 12px;
+  margin-top: 10px;
 }
 .dest {
   display: flex;
   align-items: flex-start;
-  gap: 5px;
+  gap: 6px;
   margin-top: 10px;
-  padding: 9px 11px;
-  background: #fff;
-  border-radius: 8px;
+  padding: 12px 14px;
+  background: var(--rider-bg-card);
+  border-radius: 16px;
+  border: 0.5px solid var(--rider-hairline);
+  box-shadow: var(--rider-shadow-1);
   font-size: 13px;
-  color: #333;
+  color: var(--rider-text-1);
   line-height: 1.5;
 }
 .map-ops {
   display: flex;
-  gap: 8px;
+  gap: 10px;
   justify-content: center;
-  margin-top: 12px;
+  margin-top: 14px;
 }
 </style>

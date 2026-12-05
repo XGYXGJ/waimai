@@ -22,6 +22,7 @@ public class MerchantController {
     private final BidService bidService;
     private final BidHallService bidHallService;
     private final AiService aiService;
+    private final ShopTrafficService shopTrafficService;
 
     /* ---------- 用户端：商家浏览（公开） ---------- */
 
@@ -210,6 +211,14 @@ public class MerchantController {
     @GetMapping("/forecast")
     public R<Map<String, Object>> forecast() {
         return R.ok(aiService.forecast(UserContext.userId()));
+    }
+
+    /* ---------- 商户端：店铺流量与转化分析 ---------- */
+
+    @RequireRole("MERCHANT")
+    @GetMapping("/traffic/overview")
+    public R<Map<String, Object>> trafficOverview(@RequestParam(defaultValue = "7") int days) {
+        return R.ok(shopTrafficService.merchantOverview(UserContext.userId(), days));
     }
 
     private Long merchantId() {

@@ -9,6 +9,7 @@ const routes = [
   { path: '/riders', component: () => import('@/pages/Riders.vue') },
   { path: '/orders', component: () => import('@/pages/Orders.vue') },
   { path: '/income', component: () => import('@/pages/Income.vue') },
+  { path: '/traffic', component: () => import('@/pages/Traffic.vue') },
   { path: '/reviews', component: () => import('@/pages/Reviews.vue') },
   { path: '/bid', component: () => import('@/pages/Bid.vue') },
   { path: '/config', component: () => import('@/pages/Config.vue') },

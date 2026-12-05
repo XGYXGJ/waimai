@@ -1,47 +1,467 @@
 <template>
-  <el-card>
-    <el-tabs v-model="activeTab" @tab-change="load">
-      <el-tab-pane label="待审核" name="0" />
-      <el-tab-pane label="已通过" name="1" />
-      <el-tab-pane label="已驳回" name="2" />
-    </el-tabs>
-    <el-table :data="records">
-      <el-table-column prop="realName" label="姓名" />
-      <el-table-column prop="phone" label="电话" />
-      <el-table-column prop="vehicle" label="车辆" />
-      <el-table-column prop="todayOrders" label="今日单量" width="80" />
-      <el-table-column label="操作" width="160">
-        <template #default="{ row }">
-          <template v-if="row.auditStatus === 0">
-            <el-button size="small" type="primary" @click="audit(row, true)">通过</el-button>
-            <el-button size="small" type="danger" @click="audit(row, false)">驳回</el-button>
+  <div class="riders-page">
+    <el-card>
+      <div class="top-bar">
+        <el-tabs v-model="activeTab" @tab-change="onTabChange" style="flex: 1">
+          <el-tab-pane label="全部骑手" name="all" />
+          <el-tab-pane label="待审核" name="0" />
+          <el-tab-pane label="已通过" name="1" />
+          <el-tab-pane label="已驳回" name="2" />
+        </el-tabs>
+        <span class="top-tip">点击行或「详情」查看骑手配送统计与最近配送订单</span>
+      </div>
+
+      <div class="filter-bar">
+        <el-input
+          v-model="keyword"
+          placeholder="搜索骑手姓名 / 手机号 / 车辆"
+          clearable
+          style="width: 240px"
+          @keyup.enter="onSearch"
+          @clear="onSearch"
+        />
+        <el-select
+          v-model="workStatus"
+          placeholder="开工状态"
+          clearable
+          style="width: 130px"
+          @change="onSearch"
+        >
+          <el-option label="在线接单中" :value="1" />
+          <el-option label="休息中" :value="0" />
+        </el-select>
+        <el-button type="primary" @click="onSearch">查询</el-button>
+        <el-button plain @click="resetFilters">重置</el-button>
+      </div>
+
+      <el-table
+        :data="records"
+        v-loading="loading"
+        row-class-name="clickable-row"
+        @row-click="openDetail"
+        empty-text="暂无骑手数据"
+      >
+        <el-table-column prop="realName" label="姓名" min-width="110" />
+        <el-table-column prop="phone" label="手机号" width="135" />
+        <el-table-column prop="vehicle" label="交通工具" width="100" />
+        <el-table-column label="状态" width="185">
+          <template #default="{ row }">
+            <el-tag size="small" :type="auditTag(row.auditStatus)">{{ auditText(row.auditStatus) }}</el-tag>
+            <el-tag
+              v-if="row.auditStatus === 1"
+              size="small"
+              :type="row.workStatus === 1 ? 'success' : 'info'"
+              style="margin-left: 6px"
+            >
+              {{ row.workStatus === 1 ? '在线' : '休息' }}
+            </el-tag>
+            <el-tag v-if="row.accountStatus === 0" size="small" type="danger" style="margin-left: 6px">已封禁</el-tag>
           </template>
+        </el-table-column>
+        <el-table-column label="今日 / 在途" width="110">
+          <template #default="{ row }">
+            <span class="tabular-nums">{{ row.todayOrders || 0 }} / {{ row.activeOrders || 0 }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="累计送达" width="95">
+          <template #default="{ row }">
+            <span class="tabular-nums">{{ row.totalDelivered || 0 }} 单</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="累计配送收入" width="120">
+          <template #default="{ row }">
+            <span class="tabular-nums" style="font-weight: 600; color: #28a745">¥{{ money(row.totalIncome) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="210" align="right">
+          <template #default="{ row }">
+            <el-button size="small" plain @click.stop="openDetail(row)">详情</el-button>
+            <template v-if="row.auditStatus === 0">
+              <el-button size="small" type="primary" @click.stop="audit(row, true)">通过</el-button>
+              <el-button size="small" type="danger" @click.stop="audit(row, false)">驳回</el-button>
+            </template>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <el-pagination
+        v-if="total > size"
+        style="margin-top: 16px; justify-content: flex-end"
+        layout="total, prev, pager, next"
+        :total="total"
+        :page-size="size"
+        :current-page="page"
+        @current-change="onPage"
+      />
+    </el-card>
+
+    <!-- 骑手详情与配送记录抽屉 -->
+    <el-drawer
+      v-model="drawerVisible"
+      :title="detail.rider ? `骑手详情 · ${detail.rider.realName}` : '骑手详情'"
+      size="720px"
+    >
+      <div v-loading="detailLoading" class="drawer-body">
+        <template v-if="detail.rider">
+          <div class="profile-card">
+            <div class="r-avatar">{{ (detail.rider.realName || '骑')[0] }}</div>
+            <div class="r-info">
+              <div class="r-name-row">
+                <span class="r-name">{{ detail.rider.realName }}</span>
+                <el-tag size="small" :type="auditTag(detail.rider.auditStatus)">
+                  {{ auditText(detail.rider.auditStatus) }}
+                </el-tag>
+                <el-tag
+                  v-if="detail.rider.auditStatus === 1"
+                  size="small"
+                  :type="detail.rider.workStatus === 1 ? 'success' : 'info'"
+                >
+                  {{ detail.rider.workStatus === 1 ? '在线接单' : '休息中' }}
+                </el-tag>
+                <el-tag v-if="detail.rider.accountStatus === 0" size="small" type="danger">账号已封禁</el-tag>
+              </div>
+              <div class="r-meta tabular-nums">
+                手机 {{ detail.rider.phone || '—' }} · {{ detail.rider.vehicle || '电动车' }} · 加入于 {{ fmtTime(detail.rider.createdAt) }}
+              </div>
+            </div>
+            <el-button
+              v-if="detail.rider.userId"
+              size="small"
+              :type="detail.rider.accountStatus === 1 ? 'danger' : 'success'"
+              plain
+              @click="toggleAccount"
+            >
+              {{ detail.rider.accountStatus === 1 ? '封禁账号' : '解封账号' }}
+            </el-button>
+          </div>
+
+          <div class="mini-kpi-grid">
+            <div class="mini-kpi">
+              <div class="mk-label">累计送达单数</div>
+              <div class="mk-val tabular-nums">{{ detail.stats?.totalDelivered ?? 0 }} <small>单</small></div>
+              <div class="mk-sub tabular-nums">历史接单总数 {{ detail.stats?.totalOrders ?? 0 }} 单</div>
+            </div>
+            <div class="mini-kpi">
+              <div class="mk-label">累计配送收入</div>
+              <div class="mk-val tabular-nums" style="color: #28a745">¥{{ money(detail.stats?.totalIncome) }}</div>
+              <div class="mk-sub">已送达订单净配送收入</div>
+            </div>
+            <div class="mini-kpi">
+              <div class="mk-label">今日完成单量</div>
+              <div class="mk-val tabular-nums">{{ detail.stats?.todayOrders ?? 0 }} <small>单</small></div>
+              <div class="mk-sub">当天履约计数</div>
+            </div>
+            <div class="mini-kpi">
+              <div class="mk-label">当前在途单</div>
+              <div class="mk-val tabular-nums" style="color: #007aff">{{ detail.stats?.activeOrders ?? 0 }} <small>单</small></div>
+              <div class="mk-sub">待取餐 + 配送中</div>
+            </div>
+          </div>
+
+          <div class="drawer-section">
+            <div class="sec-title">最近配送订单 ({{ detail.recentOrders?.length || 0 }})</div>
+            <el-table :data="detail.recentOrders || []" size="small" empty-text="暂无配送记录">
+              <el-table-column prop="shopName" label="取餐商户" min-width="130" show-overflow-tooltip />
+              <el-table-column prop="userNickname" label="顾客" width="90" show-overflow-tooltip />
+              <el-table-column prop="addressText" label="送达地址" min-width="160" show-overflow-tooltip />
+              <el-table-column label="骑手收入" width="90">
+                <template #default="{ row }">
+                  <span class="tabular-nums" style="font-weight: 600; color: #28a745">¥{{ money(row.riderIncome) }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="状态" width="85">
+                <template #default="{ row }">
+                  <el-tag size="small" :type="statusTag(row.status)">{{ statusText(row.status) }}</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="时间" width="138">
+                <template #default="{ row }">
+                  <span class="time-text tabular-nums">{{ fmtTime(row.deliveredTime || row.createdAt) }}</span>
+                </template>
+              </el-table-column>
+            </el-table>
+          </div>
         </template>
-      </el-table-column>
-    </el-table>
-  </el-card>
+      </div>
+    </el-drawer>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
 import { ElMessage } from 'element-plus';
-import { apiRiders, apiAuditRider } from '@/api';
+import { apiRiders, apiAuditRider, apiRiderDetail, apiUserStatus } from '@/api';
 
-const activeTab = ref('0');
+const activeTab = ref('all');
+const keyword = ref('');
+const workStatus = ref<number | undefined>(undefined);
 const records = ref<any[]>([]);
+const total = ref(0);
+const page = ref(1);
+const size = ref(10);
+const loading = ref(false);
+
+const drawerVisible = ref(false);
+const detailLoading = ref(false);
+const detail = ref<any>({});
+
+function money(v: any) {
+  return Number(v || 0).toFixed(2);
+}
+
+function fmtTime(t?: string) {
+  if (!t) return '—';
+  return String(t).replace('T', ' ').slice(0, 16);
+}
+
+function auditText(s?: number) {
+  return ({ 0: '待审核', 1: '已通过', 2: '已驳回' } as any)[s ?? -1] || '未知';
+}
+
+function auditTag(s?: number): any {
+  return ({ 0: 'warning', 1: 'success', 2: 'danger' } as any)[s ?? -1] || 'info';
+}
+
+function statusText(s?: string) {
+  return (
+    {
+      WAITING_PICKUP: '待取餐',
+      DELIVERING: '配送中',
+      DELIVERED: '已送达',
+      CANCELLED: '已取消',
+      REFUNDED: '已退款',
+    }[s || ''] || s || ''
+  );
+}
+
+function statusTag(s?: string): any {
+  return (
+    {
+      WAITING_PICKUP: 'warning',
+      DELIVERING: 'primary',
+      DELIVERED: 'success',
+      CANCELLED: 'info',
+      REFUNDED: 'danger',
+    }[s || ''] || 'info'
+  );
+}
 
 async function audit(row: any, pass: boolean) {
-  await apiAuditRider(row.id, pass);
-  ElMessage.success('操作成功');
-  load();
+  try {
+    await apiAuditRider(row.id, pass);
+    ElMessage.success('操作成功');
+    load();
+  } catch (e: any) {
+    ElMessage.error(e?.message || '审核失败');
+  }
 }
 
 async function load() {
+  loading.value = true;
   try {
-    const data: any = await apiRiders(Number(activeTab.value));
-    records.value = data.records || [];
-  } catch {}
+    const auditParam = activeTab.value === 'all' ? undefined : Number(activeTab.value);
+    const data: any = await apiRiders({
+      auditStatus: auditParam,
+      workStatus: workStatus.value,
+      keyword: keyword.value.trim() || undefined,
+      page: page.value,
+      size: size.value,
+    });
+    records.value = data?.records || [];
+    total.value = Number(data?.total || 0);
+  } catch (e: any) {
+    ElMessage.error(e?.message || '骑手列表加载失败');
+  } finally {
+    loading.value = false;
+  }
+}
+
+function onTabChange() {
+  page.value = 1;
+  load();
+}
+
+function onSearch() {
+  page.value = 1;
+  load();
+}
+
+function resetFilters() {
+  keyword.value = '';
+  workStatus.value = undefined;
+  activeTab.value = 'all';
+  page.value = 1;
+  load();
+}
+
+function onPage(p: number) {
+  page.value = p;
+  load();
+}
+
+async function openDetail(row: any) {
+  drawerVisible.value = true;
+  detailLoading.value = true;
+  try {
+    detail.value = (await apiRiderDetail(row.id)) || {};
+  } catch (e: any) {
+    ElMessage.error(e?.message || '加载骑手详情失败');
+  } finally {
+    detailLoading.value = false;
+  }
+}
+
+async function toggleAccount() {
+  const r = detail.value?.rider;
+  if (!r?.userId) return;
+  const next = r.accountStatus === 1 ? 0 : 1;
+  try {
+    await apiUserStatus(r.userId, next);
+    r.accountStatus = next;
+    ElMessage.success(next === 0 ? '已封禁该骑手账号' : '已解封该骑手账号');
+    load();
+  } catch (e: any) {
+    ElMessage.error(e?.message || '操作失败');
+  }
 }
 
 onMounted(load);
 </script>
+
+<style scoped>
+.top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.top-tip {
+  font-size: 12.5px;
+  color: var(--app-text-tertiary);
+  margin-bottom: 12px;
+}
+
+.filter-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+:deep(.clickable-row) {
+  cursor: pointer;
+}
+
+.drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.profile-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  background: var(--app-bg-surface);
+  border: 1px solid var(--app-separator);
+  border-radius: var(--app-radius-lg);
+}
+
+.r-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #34c759, #24b45a);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.r-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.r-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.r-name {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--app-text-primary);
+}
+
+.r-meta {
+  margin-top: 5px;
+  font-size: 12.5px;
+  color: var(--app-text-tertiary);
+}
+
+.mini-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.mini-kpi {
+  background: var(--app-bg-surface);
+  border: 1px solid var(--app-separator);
+  border-radius: var(--app-radius-md);
+  padding: 14px 16px;
+}
+
+.mk-label {
+  font-size: 12.5px;
+  color: var(--app-text-secondary);
+}
+
+.mk-val {
+  margin-top: 6px;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--app-text-primary);
+  letter-spacing: -0.02em;
+}
+
+.mk-val small {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--app-text-secondary);
+}
+
+.mk-sub {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--app-text-tertiary);
+}
+
+.drawer-section {
+  background: var(--app-bg-surface);
+  border: 1px solid var(--app-separator);
+  border-radius: var(--app-radius-lg);
+  padding: 16px 18px;
+}
+
+.sec-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--app-text-primary);
+  margin-bottom: 12px;
+}
+
+.time-text {
+  font-size: 12.5px;
+  color: var(--app-text-secondary);
+}
+</style>

@@ -1,29 +1,48 @@
 <template>
-  <div>
-    <el-row :gutter="16">
-      <el-col :span="6" v-for="card in cards" :key="card.label">
-        <el-card>
-          <div class="card-label">{{ card.label }}</div>
-          <div class="card-value">{{ card.value }}</div>
-        </el-card>
-      </el-col>
-    </el-row>
+  <div class="dashboard-page">
+    <div class="kpi-grid">
+      <div class="kpi-card" v-for="card in cards" :key="card.label">
+        <div class="kpi-top">
+          <span class="kpi-label">{{ card.label }}</span>
+          <span class="kpi-icon" :style="{ background: card.bg, color: card.color }">
+            <el-icon :size="16"><component :is="card.icon" /></el-icon>
+          </span>
+        </div>
+        <div class="kpi-value tabular-nums" :style="{ color: card.highlight ? card.color : undefined }">
+          {{ card.value }}
+        </div>
+      </div>
+    </div>
 
-    <el-card style="margin-top: 16px">
-      <template #header>今日待处理订单</template>
+    <el-card class="orders-card">
+      <template #header>
+        <div class="card-hd">
+          <span>今日待处理订单</span>
+          <el-tag v-if="pendingOrders.length" type="warning" size="small">
+            {{ pendingOrders.length }} 笔待处理
+          </el-tag>
+          <el-tag v-else type="info" size="small">全部已处理</el-tag>
+        </div>
+      </template>
       <el-table :data="pendingOrders" empty-text="暂无待处理订单">
-        <el-table-column prop="orderNo" label="订单号" />
+        <el-table-column prop="orderNo" label="订单号" min-width="170" />
         <!-- 后端给的是 addressText（拼好的可读文本）；addressSnapshot 是原始 JSON，
              直接绑到表格里会把整段 JSON 显示出来 -->
-        <el-table-column prop="addressText" label="地址" show-overflow-tooltip />
-        <el-table-column prop="payAmount" label="金额" width="100" />
-        <el-table-column prop="status" label="状态">
-          <template #default="{ row }">{{ statusText(row.status) }}</template>
+        <el-table-column prop="addressText" label="配送地址" min-width="200" show-overflow-tooltip />
+        <el-table-column label="实付金额" width="110">
+          <template #default="{ row }">
+            <span class="amount-text tabular-nums">¥{{ Number(row.payAmount || 0).toFixed(2) }}</span>
+          </template>
         </el-table-column>
-        <el-table-column label="操作" width="180">
+        <el-table-column prop="status" label="状态" width="110">
+          <template #default="{ row }">
+            <el-tag size="small" :type="statusTagType(row.status)">{{ statusText(row.status) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="190" align="right">
           <template #default="{ row }">
             <el-button v-if="row.status === 'PAID'" size="small" type="primary" @click="accept(row.id)">接单</el-button>
-            <el-button v-if="row.status === 'PAID'" size="small" @click="reject(row.id)">拒单</el-button>
+            <el-button v-if="row.status === 'PAID'" size="small" plain @click="reject(row.id)">拒单</el-button>
             <el-button v-if="row.status === 'ACCEPTED'" size="small" type="success" @click="ready(row.id)">出餐</el-button>
           </template>
         </el-table-column>
@@ -39,10 +58,10 @@ import { apiDashboard, apiMerchantOrders, apiAcceptOrder, apiRejectOrder, apiRea
 import { WsClient } from '@waimai/shared';
 
 const cards = ref([
-  { label: '今日营业额', value: '¥0' },
-  { label: '今日订单量', value: '0' },
-  { label: '热销菜品', value: '-' },
-  { label: '店铺评分', value: '-' },
+  { label: '今日营业额', value: '¥0.00', icon: 'Money', color: '#ff6a00', bg: 'rgba(255, 106, 0, 0.1)', highlight: true },
+  { label: '今日订单量', value: '0', icon: 'List', color: '#007aff', bg: 'rgba(0, 122, 255, 0.1)', highlight: false },
+  { label: '热销菜品', value: '-', icon: 'Food', color: '#24b45a', bg: 'rgba(36, 180, 90, 0.1)', highlight: false },
+  { label: '店铺评分', value: '-', icon: 'Star', color: '#ff9500', bg: 'rgba(255, 149, 0, 0.12)', highlight: false },
 ]);
 const pendingOrders = ref<any[]>([]);
 
@@ -62,6 +81,20 @@ function statusText(s?: string): string {
   );
 }
 
+function statusTagType(s?: string): any {
+  return (
+    {
+      PAID: 'warning',
+      ACCEPTED: 'primary',
+      WAITING_PICKUP: 'primary',
+      DELIVERING: 'primary',
+      DELIVERED: 'success',
+      CANCELLED: 'info',
+      REFUNDED: 'info',
+    }[s || ''] || 'info'
+  );
+}
+
 async function loadDashboard() {
   try {
     const data: any = await apiDashboard();
@@ -72,6 +105,9 @@ async function loadDashboard() {
     // 热销菜品：后端返回 [{dishName, count}]，取第一名；没有就保持 '-'
     const hot = Array.isArray(data.hotDishes) ? data.hotDishes[0] : null;
     cards.value[2].value = hot ? `${hot.dishName} (${hot.count})` : '-';
+    if (data.rating !== undefined && data.rating !== null) {
+      cards.value[3].value = Number(data.rating).toFixed(1);
+    }
   } catch (e: any) {
     ElMessage.error(e?.message || '工作台数据加载失败');
   }
@@ -134,13 +170,78 @@ onUnmounted(() => ws?.close());
 </script>
 
 <style scoped>
-.card-label {
-  color: #999;
-  font-size: 13px;
+.dashboard-page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
 }
-.card-value {
-  font-size: 24px;
+
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 1024px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.kpi-card {
+  background: var(--app-bg-surface);
+  border: 1px solid var(--app-separator);
+  border-radius: var(--app-radius-lg);
+  padding: 18px 20px;
+  box-shadow: var(--app-shadow-card);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.kpi-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.045);
+}
+
+.kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.kpi-label {
+  color: var(--app-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.kpi-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kpi-value {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--app-text-primary);
+  margin-top: 12px;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.amount-text {
   font-weight: 600;
-  margin-top: 8px;
+  color: var(--app-text-primary);
 }
 </style>

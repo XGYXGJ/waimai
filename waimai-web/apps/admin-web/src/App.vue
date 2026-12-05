@@ -1,25 +1,54 @@
 <template>
-  <el-container v-if="isLoggedIn" style="height: 100vh">
-    <el-aside width="200px" style="background: #0f1e2e">
-      <div class="logo">管理后台</div>
-      <el-menu :default-active="$route.path" background-color="#0f1e2e" text-color="#a6adb4" active-text-color="#fff" router>
-        <el-menu-item index="/"><el-icon><Odometer /></el-icon>数据大屏</el-menu-item>
-        <el-menu-item index="/merchants"><el-icon><Shop /></el-icon>商户管理</el-menu-item>
-        <el-menu-item index="/users"><el-icon><User /></el-icon>用户管理</el-menu-item>
-        <el-menu-item index="/riders"><el-icon><Van /></el-icon>骑手管理</el-menu-item>
-        <el-menu-item index="/orders"><el-icon><List /></el-icon>订单管理</el-menu-item>
-        <el-menu-item index="/income"><el-icon><Money /></el-icon>收入结算</el-menu-item>
-        <el-menu-item index="/reviews"><el-icon><ChatDotRound /></el-icon>评价治理</el-menu-item>
-        <el-menu-item index="/bid"><el-icon><TrendCharts /></el-icon>竞价大厅</el-menu-item>
-        <el-menu-item index="/config"><el-icon><Setting /></el-icon>系统参数</el-menu-item>
-        <el-menu-item index="/ai-models"><el-icon><Cpu /></el-icon>AI 模型</el-menu-item>
-        <el-menu-item index="/recommend-monitor"><el-icon><DataAnalysis /></el-icon>推荐监控</el-menu-item>
-      </el-menu>
+  <el-container v-if="showShell" class="apple-shell">
+    <el-aside width="232px" class="apple-aside">
+      <div class="brand">
+        <div class="brand-badge">
+          <el-icon :size="19"><Odometer /></el-icon>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title">平台管理</div>
+          <div class="brand-sub">Admin Console</div>
+        </div>
+      </div>
+
+      <div class="nav-scroll">
+        <div class="nav-group-label">运营概览</div>
+        <el-menu :default-active="route.path" class="apple-menu" router>
+          <el-menu-item index="/"><el-icon><Odometer /></el-icon><span>数据大屏</span></el-menu-item>
+          <el-menu-item index="/traffic"><el-icon><PieChart /></el-icon><span>店铺流量</span></el-menu-item>
+          <el-menu-item index="/orders"><el-icon><List /></el-icon><span>订单管理</span></el-menu-item>
+          <el-menu-item index="/income"><el-icon><Money /></el-icon><span>收入结算</span></el-menu-item>
+        </el-menu>
+
+        <div class="nav-group-label">生态治理</div>
+        <el-menu :default-active="route.path" class="apple-menu" router>
+          <el-menu-item index="/merchants"><el-icon><Shop /></el-icon><span>商户管理</span></el-menu-item>
+          <el-menu-item index="/users"><el-icon><User /></el-icon><span>用户管理</span></el-menu-item>
+          <el-menu-item index="/riders"><el-icon><Van /></el-icon><span>骑手管理</span></el-menu-item>
+          <el-menu-item index="/reviews"><el-icon><ChatDotRound /></el-icon><span>评价治理</span></el-menu-item>
+          <el-menu-item index="/bid"><el-icon><TrendCharts /></el-icon><span>竞价大厅</span></el-menu-item>
+        </el-menu>
+
+        <div class="nav-group-label">智能与系统</div>
+        <el-menu :default-active="route.path" class="apple-menu" router>
+          <el-menu-item index="/ai-models"><el-icon><Cpu /></el-icon><span>AI 模型</span></el-menu-item>
+          <el-menu-item index="/recommend-monitor"><el-icon><DataAnalysis /></el-icon><span>推荐监控</span></el-menu-item>
+          <el-menu-item index="/config"><el-icon><Setting /></el-icon><span>系统参数</span></el-menu-item>
+        </el-menu>
+      </div>
     </el-aside>
-    <el-container>
-      <el-header style="background: #fff; border-bottom: 1px solid #eee; display: flex; justify-content: flex-end; align-items: center">
-        <el-dropdown @command="handleCommand">
-          <span style="cursor: pointer">管理员 <el-icon><ArrowDown /></el-icon></span>
+
+    <el-container class="apple-content-wrap">
+      <el-header class="apple-header">
+        <div class="header-left">
+          <h1 class="page-heading">{{ currentTitle }}</h1>
+        </div>
+        <el-dropdown @command="handleCommand" trigger="click">
+          <div class="account-pill">
+            <span class="account-avatar">管</span>
+            <span class="account-name">管理员</span>
+            <el-icon class="account-chevron"><ArrowDown /></el-icon>
+          </div>
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item command="logout">退出登录</el-dropdown-item>
@@ -27,8 +56,11 @@
           </template>
         </el-dropdown>
       </el-header>
-      <el-main style="background: #f5f5f5">
-        <router-view />
+
+      <el-main class="apple-main">
+        <div class="main-inner">
+          <router-view />
+        </div>
       </el-main>
     </el-container>
   </el-container>
@@ -36,31 +68,247 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
-import { Odometer, Shop, User, Van, List, Money, ChatDotRound, TrendCharts, Setting, Cpu, DataAnalysis, ArrowDown } from '@element-plus/icons-vue';
-import { useRouter } from 'vue-router';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import {
+  Odometer, Shop, User, Van, List, Money, ChatDotRound,
+  TrendCharts, Setting, Cpu, DataAnalysis, ArrowDown, PieChart,
+} from '@element-plus/icons-vue';
+import { useRouter, useRoute } from 'vue-router';
 import { hasValidSession, clearAuth } from '@waimai/shared';
 
 const router = useRouter();
-const isLoggedIn = computed(() => hasValidSession());
+const route = useRoute();
+
+const TITLE_MAP: Record<string, string> = {
+  '/': '数据大屏',
+  '/merchants': '商户管理',
+  '/users': '用户管理',
+  '/riders': '骑手管理',
+  '/orders': '订单管理',
+  '/income': '收入结算',
+  '/traffic': '店铺流量分析',
+  '/reviews': '评价治理',
+  '/bid': '竞价大厅',
+  '/config': '系统参数',
+  '/ai-models': 'AI 模型管理',
+  '/recommend-monitor': '推荐系统监控',
+};
+
+const currentTitle = computed(() => TITLE_MAP[route.path] || '平台管理');
+
+// 响应式同步登录态：hasValidSession() 读取非响应式的 localStorage，
+// 必须在路由切换与 storage 变更时主动刷新，否则首次登录后侧边栏不会出现。
+const loggedIn = ref(hasValidSession());
+function syncAuth() {
+  loggedIn.value = hasValidSession();
+}
+
+watch(() => route.fullPath, syncAuth, { immediate: true });
+
+const showShell = computed(() => route.path !== '/login' && loggedIn.value);
 
 function handleCommand(cmd: string) {
   if (cmd === 'logout') {
     clearAuth();
+    syncAuth();
     router.replace('/login');
   }
 }
+
+onMounted(() => {
+  window.addEventListener('storage', syncAuth);
+});
+
+onUnmounted(() => {
+  window.removeEventListener('storage', syncAuth);
+});
 </script>
 
-<style>
-body {
-  margin: 0;
+<style scoped>
+.apple-shell {
+  height: 100vh;
+  background: var(--app-bg-page);
+  overflow: hidden;
 }
-.logo {
+
+.apple-aside {
+  background: var(--app-material-bg);
+  backdrop-filter: saturate(180%) blur(24px);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  border-right: 1px solid var(--app-separator);
+  display: flex;
+  flex-direction: column;
+  user-select: none;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 18px 18px 14px;
+}
+
+.brand-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: linear-gradient(145deg, #2c95ff, #007aff);
   color: #fff;
-  text-align: center;
-  padding: 20px 0;
-  font-size: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(0, 122, 255, 0.28);
+  flex-shrink: 0;
+}
+
+.brand-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--app-text-primary);
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.brand-sub {
+  font-size: 11px;
+  color: var(--app-text-tertiary);
+  margin-top: 2px;
+  letter-spacing: 0.01em;
+}
+
+.nav-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 10px 18px;
+}
+
+.nav-group-label {
+  font-size: 11px;
   font-weight: 600;
+  color: var(--app-text-tertiary);
+  padding: 12px 12px 5px;
+  letter-spacing: 0.02em;
+}
+
+.apple-menu {
+  border-right: none !important;
+  background: transparent !important;
+}
+
+.apple-menu :deep(.el-menu-item) {
+  height: 38px;
+  line-height: 38px;
+  border-radius: 10px;
+  margin-bottom: 2px;
+  padding: 0 12px !important;
+  color: var(--app-text-secondary);
+  font-size: 13.5px;
+  font-weight: 500;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.apple-menu :deep(.el-menu-item .el-icon) {
+  font-size: 16px;
+  margin-right: 10px;
+  color: var(--app-text-tertiary);
+  transition: color 0.16s ease;
+}
+
+.apple-menu :deep(.el-menu-item:hover) {
+  background: rgba(60, 60, 67, 0.055) !important;
+  color: var(--app-text-primary);
+}
+
+.apple-menu :deep(.el-menu-item:hover .el-icon) {
+  color: var(--app-text-primary);
+}
+
+.apple-menu :deep(.el-menu-item.is-active) {
+  background: var(--app-accent-soft) !important;
+  color: var(--app-accent) !important;
+  font-weight: 600;
+}
+
+.apple-menu :deep(.el-menu-item.is-active .el-icon) {
+  color: var(--app-accent);
+}
+
+.apple-content-wrap {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.apple-header {
+  height: 58px !important;
+  background: var(--app-material-bg);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 1px solid var(--app-separator);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 24px !important;
+  z-index: 10;
+}
+
+.page-heading {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--app-text-primary);
+  letter-spacing: -0.02em;
+}
+
+.account-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 4px 5px;
+  border-radius: 999px;
+  background: rgba(60, 60, 67, 0.05);
+  border: 1px solid var(--app-separator);
+  cursor: pointer;
+  transition: background-color 0.16s ease;
+}
+
+.account-pill:hover {
+  background: rgba(60, 60, 67, 0.09);
+}
+
+.account-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #2c95ff, #007aff);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.account-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--app-text-primary);
+}
+
+.account-chevron {
+  font-size: 12px;
+  color: var(--app-text-tertiary);
+}
+
+.apple-main {
+  flex: 1;
+  overflow-y: auto;
+  padding: 22px 24px 32px !important;
+  background: var(--app-bg-page);
+}
+
+.main-inner {
+  max-width: 1440px;
+  margin: 0 auto;
 }
 </style>

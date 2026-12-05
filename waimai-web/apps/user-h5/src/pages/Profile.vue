@@ -2,9 +2,11 @@
   <div class="profile-page">
     <van-nav-bar title="我的" />
 
-    <!-- 用户信息 -->
-    <section class="card user-card">
-      <div class="avatar" aria-hidden="true">{{ (user?.nickname || '用')[0] }}</div>
+    <!-- 用户信息（点击进入个人资料编辑） -->
+    <section class="card user-card pressable" @click="openEditProfile">
+      <div class="avatar" :style="avatarStyle" aria-hidden="true">
+        <span v-if="!user?.avatar">{{ (user?.nickname || '用')[0] }}</span>
+      </div>
       <div class="user-info">
         <h2 class="user-name">{{ user?.nickname || '未登录' }}</h2>
         <p class="user-phone">
@@ -12,6 +14,10 @@
           <span>{{ user?.phone || '未绑定手机号' }}</span>
         </p>
       </div>
+      <span class="edit-pill">
+        <span>编辑资料</span>
+        <van-icon name="arrow" size="12" />
+      </span>
     </section>
 
     <!-- 常用功能 -->
@@ -20,7 +26,13 @@
       <van-cell title="我的订单" icon="orders-o" is-link to="/orders" />
       <van-cell title="我的优惠券" icon="coupon" is-link to="/coupons" />
       <van-cell title="收货地址" icon="location-o" is-link to="/address" />
-      <van-cell title="我的收藏" icon="star-o" is-link @click="showFav = true" />
+      <van-cell
+        title="我的收藏"
+        icon="star-o"
+        :value="favSummaryText"
+        is-link
+        @click="openFav"
+      />
     </van-cell-group>
 
     <!-- 服务与支持 -->
@@ -34,28 +46,203 @@
       <van-button class="logout-btn" round block plain type="danger" @click="logout">退出登录</van-button>
     </section>
 
-    <van-popup v-model:show="showFav" position="bottom" round class="fav-popup">
+    <!-- 个人资料编辑 Apple Sheet -->
+    <van-popup v-model:show="showEdit" position="bottom" round class="sheet-popup">
+      <div class="sheet-handle"></div>
+      <div class="popup-title">个人资料维护</div>
+      <div class="edit-body">
+        <div class="avatar-upload-row">
+          <div class="avatar avatar-sm" :style="editAvatarStyle">
+            <span v-if="!editForm.avatar">{{ (editForm.nickname || '用')[0] }}</span>
+          </div>
+          <van-uploader :after-read="onAvatarUpload" :max-count="1" accept="image/*">
+            <van-button size="small" round plain type="primary" color="var(--wm-primary)">
+              {{ uploadingAvatar ? '上传中...' : '更换头像' }}
+            </van-button>
+          </van-uploader>
+        </div>
+
+        <van-cell-group inset class="edit-group">
+          <van-field
+            v-model="editForm.nickname"
+            label="昵称"
+            placeholder="请输入昵称（最多32字）"
+            maxlength="32"
+            clearable
+          />
+          <van-field
+            v-model="editForm.oldPassword"
+            label="原密码"
+            type="password"
+            placeholder="不改密码可留空"
+          />
+          <van-field
+            v-model="editForm.newPassword"
+            label="新密码"
+            type="password"
+            placeholder="至少 6 位（选填）"
+          />
+        </van-cell-group>
+
+        <van-button
+          block
+          round
+          type="primary"
+          color="var(--wm-primary)"
+          class="save-profile-btn"
+          :loading="savingProfile"
+          @click="saveProfile"
+        >
+          保存修改
+        </van-button>
+      </div>
+    </van-popup>
+
+    <!-- 店铺 + 菜品双收藏 Apple Sheet -->
+    <van-popup v-model:show="showFav" position="bottom" round class="sheet-popup fav-popup">
       <div class="sheet-handle"></div>
       <div class="popup-title">我的收藏</div>
-      <van-cell v-for="f in favorites" :key="f.id" :title="f.shopName" @click="$router.push(`/merchant/${f.merchantId}`)" />
-      <van-empty v-if="!favorites.length" description="暂无收藏" />
+      <van-tabs v-model:active="favTab" color="var(--wm-primary)" shrink>
+        <van-tab :title="`收藏店铺 (${favorites.length})`" name="shop">
+          <div class="fav-list">
+            <van-cell
+              v-for="f in favorites"
+              :key="f.id"
+              :title="f.shopName || `商家 #${f.merchantId}`"
+              :label="f.rating ? `评分 ${Number(f.rating).toFixed(1)} · 月售 ${f.monthlySales || 0}` : ''"
+              is-link
+              @click="goMerchant(f.merchantId)"
+            />
+            <van-empty v-if="!favorites.length" description="暂无收藏店铺" />
+          </div>
+        </van-tab>
+        <van-tab :title="`收藏菜品 (${dishFavorites.length})`" name="dish">
+          <div class="fav-list">
+            <van-cell
+              v-for="d in dishFavorites"
+              :key="d.id"
+              :title="d.dishName"
+              :label="d.shopName || '进入店铺查看'"
+              :value="`¥${Number(d.price || 0).toFixed(2)}`"
+              is-link
+              @click="goMerchant(d.merchantId)"
+            />
+            <van-empty v-if="!dishFavorites.length" description="暂无收藏菜品" />
+          </div>
+        </van-tab>
+      </van-tabs>
     </van-popup>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast } from 'vant';
 import { clearAuth } from '@waimai/shared';
 import { useUserStore } from '@/stores/user';
-import { apiFavorites } from '@/api';
+import { apiFavorites, apiUpdateProfile, apiUpload } from '@/api';
 
 const router = useRouter();
 const userStore = useUserStore();
 const user = ref<any>(null);
+
 const showFav = ref(false);
+const favTab = ref('shop');
 const favorites = ref<any[]>([]);
+const dishFavorites = ref<any[]>([]);
+
+const showEdit = ref(false);
+const savingProfile = ref(false);
+const uploadingAvatar = ref(false);
+const editForm = ref({
+  nickname: '',
+  avatar: '',
+  oldPassword: '',
+  newPassword: '',
+});
+
+const avatarStyle = computed(() =>
+  user.value?.avatar
+    ? { backgroundImage: `url(${user.value.avatar})`, backgroundSize: 'cover', backgroundPosition: 'center' }
+    : {}
+);
+
+const editAvatarStyle = computed(() =>
+  editForm.value.avatar
+    ? { backgroundImage: `url(${editForm.value.avatar})`, backgroundSize: 'cover', backgroundPosition: 'center' }
+    : {}
+);
+
+const favSummaryText = computed(() => {
+  const total = favorites.value.length + dishFavorites.value.length;
+  return total > 0 ? `${total} 项` : '';
+});
+
+function openEditProfile() {
+  editForm.value = {
+    nickname: user.value?.nickname || '',
+    avatar: user.value?.avatar || '',
+    oldPassword: '',
+    newPassword: '',
+  };
+  showEdit.value = true;
+}
+
+async function onAvatarUpload(item: any) {
+  const file = Array.isArray(item) ? item[0]?.file : item?.file;
+  if (!file) return;
+  uploadingAvatar.value = true;
+  try {
+    const url = await apiUpload(file);
+    if (url) {
+      editForm.value.avatar = url;
+      showToast('头像已上传');
+    }
+  } catch (e: any) {
+    showToast(e?.message || '上传失败');
+  } finally {
+    uploadingAvatar.value = false;
+  }
+}
+
+async function saveProfile() {
+  if (!editForm.value.nickname.trim()) {
+    showToast('昵称不能为空');
+    return;
+  }
+  if (editForm.value.newPassword && editForm.value.newPassword.length < 6) {
+    showToast('新密码至少 6 位');
+    return;
+  }
+  savingProfile.value = true;
+  try {
+    const updated: any = await apiUpdateProfile({
+      nickname: editForm.value.nickname.trim(),
+      avatar: editForm.value.avatar || undefined,
+      oldPassword: editForm.value.oldPassword || undefined,
+      newPassword: editForm.value.newPassword || undefined,
+    });
+    user.value = { ...(user.value || {}), ...(updated || {}) };
+    userStore.info = user.value;
+    showEdit.value = false;
+    showToast('资料已更新');
+  } catch (e: any) {
+    showToast(e?.message || '保存失败');
+  } finally {
+    savingProfile.value = false;
+  }
+}
+
+function openFav() {
+  loadFav();
+  showFav.value = true;
+}
+
+function goMerchant(merchantId: number) {
+  showFav.value = false;
+  router.push({ path: `/merchant/${merchantId}`, query: { source: 'DIRECT' } });
+}
 
 function logout() {
   clearAuth();
@@ -66,7 +253,8 @@ function logout() {
 async function loadFav() {
   try {
     const data: any = await apiFavorites();
-    favorites.value = data.records || [];
+    favorites.value = data?.records || [];
+    dishFavorites.value = data?.dishes || [];
   } catch {}
 }
 
@@ -81,11 +269,9 @@ onMounted(async () => {
 .profile-page {
   min-height: 100vh;
   background: var(--wm-bg-page);
-  /* 底部固定 tabbar（50px）+ 安全区，避免最后一个卡片被压住 */
   padding-bottom: calc(50px + env(safe-area-inset-bottom));
 }
 
-/* ---------------- Apple Inset Grouped 卡片 ---------------- */
 .card {
   margin: 12px;
   padding: 14px 16px;
@@ -95,12 +281,12 @@ onMounted(async () => {
   box-shadow: var(--wm-shadow-1);
 }
 
-/* ---------------- 用户信息 ---------------- */
 .user-card {
   display: flex;
   align-items: center;
   gap: 14px;
   padding: 18px 16px;
+  cursor: pointer;
 }
 
 .avatar {
@@ -115,6 +301,13 @@ onMounted(async () => {
   font-size: 24px;
   font-weight: 700;
   box-shadow: var(--wm-shadow-primary);
+  overflow: hidden;
+}
+
+.avatar-sm {
+  width: 54px;
+  height: 54px;
+  font-size: 20px;
 }
 
 .user-info {
@@ -123,6 +316,7 @@ onMounted(async () => {
 }
 
 .user-name {
+  margin: 0;
   font-size: var(--wm-font-xl);
   font-weight: 600;
   line-height: var(--wm-leading-tight);
@@ -133,13 +327,23 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: var(--wm-space-1);
-  margin-top: var(--wm-space-1);
+  margin: var(--wm-space-1) 0 0;
   font-size: var(--wm-font-sm);
   color: var(--wm-text-3);
 }
 
-/* ---------------- 菜单 ---------------- */
-/* 卡片负责外边距与圆角，去掉 Vant 内层缩进，避免卡片套卡片 */
+.edit-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--wm-bg-page);
+  color: var(--wm-text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
 .menu-card :deep(.van-cell) {
   min-height: var(--wm-tap-min);
   padding: var(--wm-space-3) 0;
@@ -180,10 +384,13 @@ onMounted(async () => {
   border-color: rgba(255, 59, 48, 0.25);
 }
 
-/* ---------------- 收藏 Apple Sheet ---------------- */
-.fav-popup {
-  max-height: 62%;
+.sheet-popup {
   padding-top: 8px;
+  background: var(--wm-bg-page);
+}
+
+.fav-popup {
+  max-height: 70%;
   background: var(--wm-bg-card);
 }
 
@@ -202,5 +409,33 @@ onMounted(async () => {
   font-weight: 600;
   color: var(--wm-text-1);
   border-bottom: 0.5px solid var(--wm-hairline);
+}
+
+.edit-body {
+  padding: 16px 0 24px;
+}
+
+.avatar-upload-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 20px 16px;
+}
+
+.edit-group {
+  margin: 0 16px;
+}
+
+.save-profile-btn {
+  margin: 18px 16px 0;
+  width: calc(100% - 32px);
+  height: 44px;
+  font-weight: 600;
+}
+
+.fav-list {
+  max-height: 46vh;
+  overflow-y: auto;
+  padding-bottom: 16px;
 }
 </style>

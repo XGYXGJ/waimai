@@ -113,10 +113,10 @@ const rate = computed(() => overview.value?.rate || {});
 const cards = computed(() => {
   const d: any = periodData.value || {};
   return [
-    { label: 'GMV（用户实付）', value: `¥${num(d.gmv)}`, color: '#409eff', sub: '含配送费与打包费' },
-    { label: '平台收入', value: `¥${num(d.platformIncome)}`, color: '#f56c6c', sub: '商家抽成 + 骑手抽成' },
-    { label: '商家收入', value: `¥${num(d.merchantIncome)}`, color: '#67c23a', sub: `未扣 ${pct(rate.value?.merchantRate)} 抽成后净收入` },
-    { label: '骑手收入', value: `¥${num(d.riderIncome)}`, color: '#e6a23c', sub: '配送费净收入' },
+    { label: 'GMV（用户实付）', value: `¥${num(d.gmv)}`, color: '#007aff', sub: '含配送费与打包费' },
+    { label: '平台收入', value: `¥${num(d.platformIncome)}`, color: '#ff3b30', sub: '商家抽成 + 骑手抽成' },
+    { label: '商家收入', value: `¥${num(d.merchantIncome)}`, color: '#28a745', sub: `未扣 ${pct(rate.value?.merchantRate)} 抽成后净收入` },
+    { label: '骑手收入', value: `¥${num(d.riderIncome)}`, color: '#ff9500', sub: '配送费净收入' },
   ];
 });
 
@@ -166,26 +166,31 @@ onMounted(() => {
   align-items: center;
 }
 .stat {
-  text-align: center;
-  padding: 12px 8px;
-  background: #fafafa;
-  border-radius: 8px;
+  text-align: left;
+  padding: 16px 18px;
+  background: var(--app-bg-subtle);
+  border: 1px solid var(--app-separator);
+  border-radius: var(--app-radius-md);
 }
 .stat-label {
-  color: #909399;
+  color: var(--app-text-secondary);
   font-size: 13px;
+  font-weight: 500;
 }
 .stat-value {
   font-size: 26px;
-  font-weight: 600;
-  margin: 6px 0 4px;
+  font-weight: 700;
+  margin: 8px 0 4px;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
 }
 .stat-sub {
-  color: #c0c4cc;
+  color: var(--app-text-tertiary);
   font-size: 12px;
 }
 .money-red {
-  color: #f56c6c;
+  color: #ff3b30;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 </style>
