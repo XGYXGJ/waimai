@@ -16,6 +16,13 @@ public class UserController {
 
     private final UserService userService;
 
+    /* ---------- 个人资料维护 ---------- */
+
+    @PutMapping("/profile")
+    public R<Map<String, Object>> updateProfile(@RequestBody WebDTO.ProfileUpdateReq req) {
+        return R.ok(userService.updateProfile(UserContext.userId(), req));
+    }
+
     /* ---------- 地址 ---------- */
 
     @GetMapping("/addresses")
@@ -51,6 +58,16 @@ public class UserController {
     @PostMapping("/favorite/{merchantId}")
     public R<Map<String, Object>> toggleFavorite(@PathVariable Long merchantId) {
         return R.ok(userService.favoriteToggle(UserContext.userId(), merchantId));
+    }
+
+    @PostMapping("/favorite/dish/{dishId}")
+    public R<Map<String, Object>> toggleDishFavorite(@PathVariable Long dishId) {
+        return R.ok(userService.dishFavoriteToggle(UserContext.userId(), dishId));
+    }
+
+    @GetMapping("/favorite/status")
+    public R<Map<String, Object>> favoriteStatus(@RequestParam Long merchantId) {
+        return R.ok(userService.favoriteStatus(UserContext.userId(), merchantId));
     }
 
     /* ---------- 搜索 ---------- */

@@ -1,0 +1,326 @@
+/* =====================================================================
+ * Waimai Admin Web — Apple macOS / SwiftUI HIG Design System
+ * Accent: Apple System Blue (#007aff)
+ * ===================================================================== */
+
+:root {
+  --app-accent: #007aff;
+  --app-accent-hover: #0066d6;
+  --app-accent-soft: rgba(0, 122, 255, 0.1);
+  --app-accent-soft-hover: rgba(0, 122, 255, 0.16);
+
+  --app-bg-page: #f5f5f7;
+  --app-bg-surface: #ffffff;
+  --app-bg-subtle: #f2f2f7;
+  --app-material-bg: rgba(255, 255, 255, 0.78);
+
+  --app-text-primary: #1d1d1f;
+  --app-text-secondary: #6e6e73;
+  --app-text-tertiary: #8e8e93;
+
+  --app-separator: rgba(60, 60, 67, 0.09);
+  --app-separator-strong: rgba(60, 60, 67, 0.16);
+
+  --app-radius-sm: 8px;
+  --app-radius-md: 12px;
+  --app-radius-lg: 16px;
+  --app-radius-xl: 20px;
+
+  --app-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.03), 0 4px 16px rgba(0, 0, 0, 0.025);
+  --app-shadow-float: 0 12px 36px rgba(0, 0, 0, 0.09), 0 2px 8px rgba(0, 0, 0, 0.04);
+
+  --app-font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+
+  /* Element Plus token bridge */
+  --el-color-primary: #007aff;
+  --el-color-primary-light-3: #4da2ff;
+  --el-color-primary-light-5: #80bdff;
+  --el-color-primary-light-7: #b3d7ff;
+  --el-color-primary-light-8: #cce4ff;
+  --el-color-primary-light-9: #ebf4ff;
+  --el-color-primary-dark-2: #0062cc;
+
+  --el-color-success: #28a745;
+  --el-color-warning: #ff9500;
+  --el-color-danger: #ff3b30;
+  --el-color-info: #8e8e93;
+
+  --el-bg-color-page: #f5f5f7;
+  --el-text-color-primary: #1d1d1f;
+  --el-text-color-regular: #3a3a3c;
+  --el-text-color-secondary: #6e6e73;
+  --el-border-color: rgba(60, 60, 67, 0.14);
+  --el-border-color-light: rgba(60, 60, 67, 0.1);
+  --el-border-color-lighter: rgba(60, 60, 67, 0.08);
+  --el-border-radius-base: 10px;
+  --el-border-radius-small: 8px;
+  --el-font-family: var(--app-font);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--app-bg-page);
+  color: var(--app-text-primary);
+  font-family: var(--app-font);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Tabular figures for KPIs & tables */
+.tabular-nums,
+.el-table td,
+.el-statistic__content,
+.el-descriptions__content {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Cards ---------- */
+.el-card {
+  border-radius: var(--app-radius-lg) !important;
+  border: 1px solid var(--app-separator) !important;
+  box-shadow: var(--app-shadow-card) !important;
+  background: var(--app-bg-surface) !important;
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.el-card__header {
+  padding: 15px 20px !important;
+  border-bottom: 1px solid var(--app-separator) !important;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--app-text-primary);
+  letter-spacing: -0.01em;
+}
+
+.el-card__body {
+  padding: 20px !important;
+}
+
+/* ---------- Tables ---------- */
+.el-table {
+  --el-table-border-color: var(--app-separator);
+  --el-table-header-bg-color: #f7f7fa;
+  --el-table-header-text-color: var(--app-text-secondary);
+  --el-table-row-hover-bg-color: rgba(0, 122, 255, 0.035);
+  border-radius: var(--app-radius-md);
+  overflow: hidden;
+  font-size: 13.5px;
+}
+
+.el-table th.el-table__cell {
+  font-weight: 600;
+  font-size: 12.5px;
+  letter-spacing: 0.01em;
+  padding: 11px 0 !important;
+}
+
+.el-table td.el-table__cell {
+  padding: 12px 0 !important;
+}
+
+.el-table::before {
+  display: none;
+}
+
+/* ---------- Buttons ---------- */
+.el-button {
+  border-radius: 9px !important;
+  font-weight: 500 !important;
+  letter-spacing: -0.005em;
+  transition: transform 0.12s ease, background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease !important;
+}
+
+.el-button:active:not(.is-disabled) {
+  transform: scale(0.975);
+}
+
+.el-button--small {
+  border-radius: 8px !important;
+}
+
+/* ---------- Inputs & Selects ---------- */
+.el-input__wrapper,
+.el-select__wrapper,
+.el-textarea__inner {
+  border-radius: 10px !important;
+  box-shadow: 0 0 0 1px var(--app-separator-strong) inset !important;
+  transition: box-shadow 0.18s ease, background-color 0.18s ease !important;
+}
+
+.el-input__wrapper:hover,
+.el-select__wrapper:hover,
+.el-textarea__inner:hover {
+  box-shadow: 0 0 0 1px rgba(60, 60, 67, 0.28) inset !important;
+}
+
+.el-input__wrapper.is-focus,
+.el-select__wrapper.is-focused,
+.el-textarea__inner:focus {
+  box-shadow: 0 0 0 1.5px var(--app-accent) inset, 0 0 0 3.5px var(--app-accent-soft) !important;
+}
+
+/* ---------- Tags ---------- */
+.el-tag {
+  border-radius: 7px !important;
+  border-color: transparent !important;
+  font-weight: 500;
+}
+
+/* ---------- Tabs ---------- */
+.el-tabs__nav-wrap::after {
+  height: 1px !important;
+  background-color: var(--app-separator) !important;
+}
+
+.el-tabs__item {
+  font-weight: 500 !important;
+  color: var(--app-text-secondary) !important;
+}
+
+.el-tabs__item.is-active {
+  font-weight: 600 !important;
+  color: var(--app-accent) !important;
+}
+
+.el-tabs__active-bar {
+  height: 2.5px !important;
+  border-radius: 2px;
+}
+
+/* ---------- Radio Segmented Group ---------- */
+.el-radio-group {
+  background: var(--app-bg-subtle);
+  padding: 3px;
+  border-radius: 10px;
+}
+
+.el-radio-button__inner {
+  border: none !important;
+  background: transparent !important;
+  border-radius: 7px !important;
+  color: var(--app-text-secondary) !important;
+  font-weight: 500 !important;
+  box-shadow: none !important;
+}
+
+.el-radio-button__original-radio:checked + .el-radio-button__inner {
+  background: #ffffff !important;
+  color: var(--app-text-primary) !important;
+  font-weight: 600 !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08) !important;
+}
+
+/* ---------- Alerts & Descriptions ---------- */
+.el-alert {
+  border-radius: var(--app-radius-md) !important;
+  border: 1px solid var(--app-separator);
+}
+
+.el-descriptions__body .el-descriptions__table {
+  border-radius: var(--app-radius-md);
+  overflow: hidden;
+}
+
+.el-descriptions__label.el-descriptions__cell.is-bordered-label {
+  background: #f7f7fa !important;
+  color: var(--app-text-secondary) !important;
+  font-weight: 500;
+}
+
+/* ---------- Dialogs ---------- */
+.el-dialog {
+  border-radius: 18px !important;
+  box-shadow: var(--app-shadow-float) !important;
+  border: 1px solid var(--app-separator);
+  overflow: hidden;
+}
+
+.el-dialog__header {
+  padding: 18px 22px 14px !important;
+  margin-right: 0 !important;
+  border-bottom: 1px solid var(--app-separator);
+}
+
+.el-dialog__title {
+  font-weight: 600 !important;
+  font-size: 16px !important;
+  color: var(--app-text-primary) !important;
+}
+
+.el-dialog__body {
+  padding: 20px 22px !important;
+}
+
+.el-dialog__footer {
+  padding: 12px 22px 18px !important;
+  border-top: 1px solid var(--app-separator);
+}
+
+/* ---------- Drawers ---------- */
+.el-drawer {
+  border-radius: 18px 0 0 18px !important;
+  box-shadow: var(--app-shadow-float) !important;
+}
+
+.el-drawer__header {
+  margin-bottom: 0 !important;
+  padding: 18px 22px 14px !important;
+  border-bottom: 1px solid var(--app-separator);
+  color: var(--app-text-primary) !important;
+  font-weight: 600;
+}
+
+.el-drawer__body {
+  padding: 20px 22px !important;
+  background: var(--app-bg-page);
+}
+
+/* ---------- Dropdown & Pagination ---------- */
+.el-dropdown-menu {
+  border-radius: 12px !important;
+  padding: 6px !important;
+  border: 1px solid var(--app-separator) !important;
+  box-shadow: var(--app-shadow-float) !important;
+}
+
+.el-dropdown-menu__item {
+  border-radius: 8px !important;
+  padding: 7px 14px !important;
+}
+
+.el-pagination {
+  gap: 4px;
+}
+
+.el-pagination .el-pager li {
+  border-radius: 8px !important;
+  font-weight: 500;
+}
+
+/* ---------- Subtle Scrollbars ---------- */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(60, 60, 67, 0.2);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(60, 60, 67, 0.34);
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}

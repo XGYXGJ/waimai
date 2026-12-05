@@ -155,7 +155,7 @@
             class="star-pill pressable"
             v-for="w in winners"
             :key="w.merchantId"
-            @click="goMerchant(w.merchantId)"
+            @click="goMerchant(w.merchantId, 'STAR_HALL')"
           >
             <span class="star-rank" :class="`rank-${w.rank}`">TOP {{ w.rank }}</span>
             <div class="star-info">
@@ -190,9 +190,9 @@
       <div class="merchant-grid" v-else>
         <article
           class="feed-card merchant-card"
-          v-for="m in merchants"
+          v-for="(m, idx) in merchants"
           :key="m.id"
-          @click="goMerchant(m.id)"
+          @click="openMerchantCard(m, idx)"
         >
           <!-- 上半部：商家头像 + 完整经营/评价/优惠标签 -->
           <div class="card-head">
@@ -253,7 +253,7 @@
             <div
               class="coupon-pillar pressable"
               v-if="m.coupons && m.coupons.length"
-              @click.stop="goMerchant(m.id)"
+              @click.stop="goMerchant(m.id, m.isAd ? 'SEARCH_AD' : 'HOME_HALL')"
             >
               <span class="coupon-pillar-top">
                 <van-icon name="diamond" size="10" /> 店铺红包
@@ -271,7 +271,7 @@
               class="dish-tile pressable"
               v-for="dish in m.previewDishes"
               :key="dish.id"
-              @click.stop="goMerchant(m.id)"
+              @click.stop="goMerchant(m.id, m.isAd ? 'SEARCH_AD' : 'HOME_HALL')"
             >
               <div class="dish-thumb" :style="thumbStyle(dish.image, dish.id)">
                 <span v-if="!dish.image" class="thumb-initial">{{ (dish.name || '菜')[0] }}</span>
@@ -287,7 +287,7 @@
                   class="quick-add pressable"
                   type="button"
                   aria-label="加入购物车"
-                  @click.stop="quickAdd(dish.id, dish.name)"
+                  @click.stop="quickAdd(dish.id, dish.name, m.id, m.isAd ? 'SEARCH_AD' : 'HOME_HALL')"
                 >
                   <van-icon name="plus" size="12" />
                 </button>
@@ -348,12 +348,14 @@ import {
   apiRecommendPreference,
   apiRecommendFeedback,
   apiHallWinners,
+  apiAdClick,
   apiSaveSearch,
   apiCartList,
   apiCartAdd,
 } from '@/api';
 import { getSavedLocation, setSavedLocation, locationLabel } from '@waimai/shared';
 import type { RecommendItem } from '@waimai/shared';
+import { trackImpressions, trackTrafficEvent, rememberShopSource, type TrafficSource } from '@/utils/traffic';
 
 const router = useRouter();
 const keyword = ref('');
@@ -493,10 +495,14 @@ async function loadCartCount() {
   }
 }
 
-async function quickAdd(dishId: number, dishName?: string) {
+async function quickAdd(dishId: number, dishName?: string, mId?: number, source: TrafficSource = 'HOME_HALL') {
   try {
     await apiCartAdd(dishId, 1);
     cartCount.value += 1;
+    if (mId) {
+      rememberShopSource(mId, source);
+      trackTrafficEvent({ merchantId: mId, eventType: 'CART_ADD', source, dishId });
+    }
     showToast({ message: `已加购「${dishName || '菜品'}」`, position: 'bottom' });
   } catch (e: any) {
     showToast(e?.message || '加购失败，请进店查看');
@@ -525,8 +531,15 @@ function filterCategory(id?: number) {
   loadMerchants();
 }
 
-function goMerchant(id: number) {
-  router.push(`/merchant/${id}`);
+function goMerchant(id: number, source: TrafficSource = 'HOME_HALL') {
+  router.push({ path: `/merchant/${id}`, query: { source } });
+}
+
+function openMerchantCard(m: any, idx: number) {
+  if (m?.isAd && m?.adCampaignId) {
+    apiAdClick(Number(m.adCampaignId), idx + 1).catch(() => {});
+  }
+  goMerchant(m.id, m?.isAd ? 'SEARCH_AD' : 'HOME_HALL');
 }
 
 function goLocation() {
@@ -538,6 +551,12 @@ async function loadHome() {
     const data: any = await apiHome(lng.value, lat.value);
     categories.value = data.categories || [];
     merchants.value = data.merchants || [];
+    trackImpressions(
+      merchants.value.map((m: any) => ({
+        merchantId: m.id,
+        source: m.isAd ? 'SEARCH_AD' : 'HOME_HALL',
+      }))
+    );
   } catch (e: any) {
     showToast(e.message);
   } finally {
@@ -555,6 +574,12 @@ async function loadMerchants() {
       sort: sortType.value,
     });
     merchants.value = data.records || [];
+    trackImpressions(
+      merchants.value.map((m: any) => ({
+        merchantId: m.id,
+        source: m.isAd ? 'SEARCH_AD' : 'HOME_HALL',
+      }))
+    );
   } catch (e: any) {
     showToast(e.message);
   } finally {
@@ -568,6 +593,11 @@ async function loadRecommend() {
     const data: any = await apiDailyRecommend(lng.value, lat.value);
     recommends.value = data.items || [];
     recDegraded.value = !!data.degraded;
+    trackImpressions(
+      recommends.value
+        .filter((r: any) => r.merchantId)
+        .map((r: any) => ({ merchantId: r.merchantId, source: 'RECOMMEND' as TrafficSource }))
+    );
   } catch {
     recommends.value = [];
   } finally {
@@ -579,13 +609,18 @@ function clickRecommend(r: any) {
   if (r.logId) {
     apiRecommendFeedback(r.logId, 'click').catch(() => {});
   }
-  goMerchant(r.merchantId);
+  goMerchant(r.merchantId, 'RECOMMEND');
 }
 
 async function loadWinners() {
   try {
     const data: any = await apiHallWinners();
     winners.value = data || [];
+    trackImpressions(
+      winners.value
+        .filter((w: any) => w.merchantId)
+        .map((w: any) => ({ merchantId: w.merchantId, source: 'STAR_HALL' as TrafficSource }))
+    );
   } catch {
     winners.value = [];
   }

@@ -1,5 +1,7 @@
 package com.waimai.controller;
 
+import com.waimai.client.AmapClient;
+import com.waimai.common.annotation.PublicApi;
 import com.waimai.common.result.R;
 import com.waimai.service.SysConfigService;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +19,7 @@ import java.util.UUID;
 public class CommonController {
 
     private final SysConfigService sysConfigService;
+    private final AmapClient amapClient;
 
     @Value("${waimai.upload.dir:./uploads}")
     private String uploadDir;
@@ -35,6 +38,23 @@ public class CommonController {
         m.put("jsKey", jsKey == null ? "" : jsKey);
         m.put("securityCode", securityCode == null ? "" : securityCode);
         return R.ok(m);
+    }
+
+    /** 地理编码（后端调高德 Web 服务，未配 Key 时静默返回空坐标） */
+    @PublicApi
+    @GetMapping("/map/geocode")
+    public R<Map<String, Object>> geocode(@RequestParam String address) {
+        if (address == null || address.isBlank()) {
+            return R.fail(400, "地址不能为空");
+        }
+        double[] coords = amapClient.geocode(address.trim());
+        Map<String, Object> resp = new java.util.LinkedHashMap<>();
+        resp.put("resolved", coords != null);
+        if (coords != null) {
+            resp.put("lng", coords[0]);
+            resp.put("lat", coords[1]);
+        }
+        return R.ok(resp);
     }
 
     /** 图片上传：存本地 uploads 目录，返回可访问 URL */

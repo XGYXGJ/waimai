@@ -1,50 +1,62 @@
 <template>
   <div class="dashboard">
-    <el-row :gutter="16">
-      <el-col :span="6" v-for="c in stats" :key="c.label">
-        <el-card class="stat-card">
-          <div class="stat-label">{{ c.label }}</div>
-          <div class="stat-value">{{ c.value }}</div>
-        </el-card>
-      </el-col>
-    </el-row>
+    <div class="kpi-grid">
+      <div class="stat-card" v-for="c in stats" :key="c.label">
+        <div class="stat-top">
+          <span class="stat-label">{{ c.label }}</span>
+          <span class="stat-icon" :style="{ background: c.bg, color: c.color }">
+            <el-icon :size="16"><component :is="c.icon" /></el-icon>
+          </span>
+        </div>
+        <div class="stat-value tabular-nums" :style="{ color: c.highlight ? c.color : undefined }">
+          {{ c.value }}
+        </div>
+      </div>
+    </div>
 
-    <el-row :gutter="16" style="margin-top: 16px">
-      <el-col :span="12">
+    <el-row :gutter="18" class="section-row">
+      <el-col :span="14" :xs="24">
         <el-card>
-          <template #header>订单量趋势（近7天）</template>
+          <template #header>订单量趋势（近 7 天）</template>
           <div ref="trendRef" style="height: 300px"></div>
         </el-card>
       </el-col>
-      <el-col :span="12">
-        <el-card>
+      <el-col :span="10" :xs="24">
+        <el-card style="height: 100%">
           <template #header>GMV 概览</template>
           <div class="gmv-list">
             <div class="gmv-item" v-for="(v, k) in gmv" :key="k">
-              <span>{{ gmvLabel(k) }}</span>
-              <span class="gmv-value">¥{{ v }}</span>
+              <span class="gmv-label">{{ gmvLabel(String(k)) }}</span>
+              <span class="gmv-value tabular-nums">¥{{ money(v) }}</span>
             </div>
+            <el-empty v-if="!Object.keys(gmv).length" description="暂无数据" :image-size="64" />
           </div>
         </el-card>
       </el-col>
     </el-row>
 
     <!-- 收入构成：平台 / 商家 / 骑手（今日 · 本月 · 累计） -->
-    <el-row :gutter="16" style="margin-top: 16px">
+    <el-row :gutter="18" class="section-row">
       <el-col :span="24">
         <el-card>
           <template #header>
             <div class="hd">
               <span>收入构成（今日 · 本月 · 累计）</span>
-              <el-button size="small" type="primary" plain @click="$router.push('/income')">收入结算</el-button>
+              <el-button size="small" type="primary" plain @click="$router.push('/income')">查看收入结算</el-button>
             </div>
           </template>
-          <div class="gmv-list">
-            <div class="gmv-item" v-for="r in incomeRows" :key="r.label">
-              <span>{{ r.label }}</span>
-              <span class="gmv-value">
-                今日 ¥{{ money(r.today) }} · 本月 ¥{{ money(r.month) }} · 累计 ¥{{ money(r.total) }}
-              </span>
+          <div class="income-grid">
+            <div class="income-tile" v-for="r in incomeRows" :key="r.label">
+              <div class="income-title">{{ r.label }}</div>
+              <div class="income-today tabular-nums">
+                <span class="income-tag">今日</span>
+                <b>¥{{ money(r.today) }}</b>
+              </div>
+              <div class="income-sub tabular-nums">
+                <span>本月 ¥{{ money(r.month) }}</span>
+                <span class="dot">·</span>
+                <span>累计 ¥{{ money(r.total) }}</span>
+              </div>
             </div>
           </div>
         </el-card>
@@ -59,11 +71,11 @@ import * as echarts from 'echarts';
 import { apiDashboard } from '@/api';
 
 const stats = ref([
-  { label: '用户总数', value: '0' },
-  { label: '商户总数', value: '0' },
-  { label: '订单总数', value: '0' },
-  { label: '骑手上线', value: '0' },
-  { label: '空闲 / 配送中', value: '0 / 0' },
+  { label: '用户总数', value: '0', icon: 'User', color: '#007aff', bg: 'rgba(0, 122, 255, 0.1)', highlight: false },
+  { label: '商户总数', value: '0', icon: 'Shop', color: '#ff9500', bg: 'rgba(255, 149, 0, 0.12)', highlight: false },
+  { label: '订单总数', value: '0', icon: 'List', color: '#5856d6', bg: 'rgba(88, 86, 214, 0.1)', highlight: true },
+  { label: '骑手上线', value: '0', icon: 'Van', color: '#28a745', bg: 'rgba(40, 167, 69, 0.1)', highlight: false },
+  { label: '空闲 / 配送中', value: '0 / 0', icon: 'Odometer', color: '#007aff', bg: 'rgba(0, 122, 255, 0.09)', highlight: false },
 ]);
 const gmv = ref<any>({});
 const trendRef = ref<any>(null);
@@ -88,7 +100,7 @@ function buildIncomeRows(income: any) {
 }
 
 function gmvLabel(k: string) {
-  return { today: '今日 GMV', week: '近7天 GMV', month: '本月 GMV' }[k] || k;
+  return { today: '今日 GMV', week: '近 7 天 GMV', month: '本月 GMV' }[k] || k;
 }
 
 onMounted(async () => {
@@ -110,10 +122,40 @@ onMounted(async () => {
       const dates = (data.orderTrend || []).map((t: any) => t.date.slice(5));
       const counts = (data.orderTrend || []).map((t: any) => t.count);
       chart.setOption({
-        tooltip: { trigger: 'axis' },
-        xAxis: { type: 'category', data: dates },
-        yAxis: { type: 'value' },
-        series: [{ type: 'line', data: counts, smooth: true, areaStyle: { opacity: 0.2 }, itemStyle: { color: '#ff6034' } }],
+        grid: { top: 20, right: 16, bottom: 26, left: 36 },
+        tooltip: {
+          trigger: 'axis',
+          backgroundColor: 'rgba(255, 255, 255, 0.94)',
+          borderColor: 'rgba(60, 60, 67, 0.12)',
+          textStyle: { color: '#1d1d1f', fontSize: 13 },
+        },
+        xAxis: {
+          type: 'category',
+          data: dates,
+          axisLine: { lineStyle: { color: 'rgba(60, 60, 67, 0.14)' } },
+          axisLabel: { color: '#6e6e73', fontSize: 12 },
+        },
+        yAxis: {
+          type: 'value',
+          splitLine: { lineStyle: { color: 'rgba(60, 60, 67, 0.08)', type: 'dashed' } },
+          axisLabel: { color: '#8e8e93', fontSize: 12 },
+        },
+        series: [
+          {
+            type: 'line',
+            data: counts,
+            smooth: true,
+            symbolSize: 7,
+            lineStyle: { color: '#007aff', width: 2.5 },
+            itemStyle: { color: '#007aff' },
+            areaStyle: {
+              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                { offset: 0, color: 'rgba(0, 122, 255, 0.22)' },
+                { offset: 1, color: 'rgba(0, 122, 255, 0.0)' },
+              ]),
+            },
+          },
+        ],
       });
       // 窗口缩放时图表不会自适应，必须手动 resize
       window.addEventListener('resize', onResize);
@@ -133,36 +175,167 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.stat-card {
-  text-align: center;
+.dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
 }
+
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 1200px) {
+  .kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.stat-card {
+  background: var(--app-bg-surface);
+  border: 1px solid var(--app-separator);
+  border-radius: var(--app-radius-lg);
+  padding: 18px 20px;
+  box-shadow: var(--app-shadow-card);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.stat-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.045);
+}
+
+.stat-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.stat-label {
+  color: var(--app-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.stat-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.stat-value {
+  font-size: 26px;
+  font-weight: 700;
+  margin-top: 12px;
+  color: var(--app-text-primary);
+  letter-spacing: -0.02em;
+}
+
 .hd {
   display: flex;
   justify-content: space-between;
   align-items: center;
 }
-.stat-label {
-  color: #999;
-  font-size: 13px;
-}
-.stat-value {
-  font-size: 28px;
-  font-weight: 600;
-  margin-top: 8px;
-  color: #ff6034;
-}
+
 .gmv-list {
-  padding: 20px;
+  display: flex;
+  flex-direction: column;
 }
+
 .gmv-item {
   display: flex;
   justify-content: space-between;
-  padding: 16px 0;
-  border-bottom: 1px solid #f0f0f0;
-  font-size: 15px;
+  align-items: center;
+  padding: 18px 4px;
+  border-bottom: 1px solid var(--app-separator);
+  font-size: 14.5px;
 }
+
+.gmv-item:last-child {
+  border-bottom: none;
+}
+
+.gmv-label {
+  color: var(--app-text-secondary);
+  font-weight: 500;
+}
+
 .gmv-value {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--app-accent);
+  letter-spacing: -0.02em;
+}
+
+.income-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 900px) {
+  .income-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.income-tile {
+  background: var(--app-bg-subtle);
+  border: 1px solid var(--app-separator);
+  border-radius: var(--app-radius-md);
+  padding: 16px 18px;
+}
+
+.income-title {
+  font-size: 13px;
   font-weight: 600;
-  color: #ff6034;
+  color: var(--app-text-secondary);
+}
+
+.income-today {
+  margin-top: 10px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.income-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--app-accent-soft);
+  color: var(--app-accent);
+}
+
+.income-today b {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--app-text-primary);
+  letter-spacing: -0.02em;
+}
+
+.income-sub {
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: var(--app-text-tertiary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.income-sub .dot {
+  opacity: 0.5;
 }
 </style>

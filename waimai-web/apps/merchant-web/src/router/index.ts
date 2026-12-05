@@ -11,6 +11,7 @@ const routes = [
   { path: '/bid', component: () => import('@/pages/Bid.vue') },
   { path: '/hall', component: () => import('@/pages/Hall.vue') },
   { path: '/forecast', component: () => import('@/pages/Forecast.vue') },
+  { path: '/traffic', component: () => import('@/pages/Traffic.vue') },
   { path: '/reviews', component: () => import('@/pages/Reviews.vue') },
   { path: '/im', component: () => import('@/pages/Im.vue') },
 ];

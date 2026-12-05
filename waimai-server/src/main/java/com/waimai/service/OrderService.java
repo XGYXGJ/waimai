@@ -60,6 +60,7 @@ public class OrderService {
     private final PaymentClient paymentClient;
     private final StringRedisTemplate redis;
     private final RabbitTemplate rabbitTemplate;
+    private final ShopTrafficService shopTrafficService;
 
     /* ================= 下单 ================= */
 
@@ -332,6 +333,7 @@ public class OrderService {
         }
 
         logStatus(order.getId(), null, "PENDING_PAYMENT", "user:" + userId);
+        shopTrafficService.recordOrderConversion(order, req.getSource());
 
         if (req.getUserCouponId() != null) {
             couponService.useCoupon(req.getUserCouponId(), order.getId());

@@ -400,47 +400,52 @@ onUnmounted(() => {
 
 <style scoped>
 .im-wrap {
-  height: calc(100vh - 140px);
+  height: calc(100vh - 118px);
   display: flex;
   flex-direction: column;
 }
 .bubble-role.rider {
-  color: #e6a23c;
+  color: #ff9500;
 }
 .cb-hint {
-  margin-top: 6px;
+  padding: 6px 14px 10px;
   font-size: 12px;
-  color: #999;
+  color: var(--app-text-tertiary);
+  background: var(--app-bg-surface);
 }
 .chat-layout {
   display: flex;
-  gap: 12px;
-  height: calc(100vh - 220px);
-  min-height: 420px;
+  gap: 14px;
+  height: calc(100vh - 190px);
+  min-height: 440px;
 }
 .session-list {
-  width: 260px;
-  background: #fff;
-  border-radius: 6px;
+  width: 276px;
+  background: var(--app-bg-surface);
+  border: 1px solid var(--app-separator);
+  border-radius: var(--app-radius-lg);
+  box-shadow: var(--app-shadow-card);
   overflow-y: auto;
-  padding: 8px;
+  padding: 10px;
 }
 .sl-head {
   font-size: 12px;
-  color: #999;
-  padding: 4px 6px;
+  font-weight: 600;
+  color: var(--app-text-tertiary);
+  padding: 4px 8px 8px;
 }
 .sl-item {
-  padding: 8px;
-  border-radius: 6px;
+  padding: 10px 12px;
+  border-radius: 11px;
   cursor: pointer;
   margin-bottom: 4px;
+  transition: background-color 0.15s ease;
 }
 .sl-item:hover {
-  background: #f5f7fa;
+  background: rgba(60, 60, 67, 0.05);
 }
 .sl-item.active {
-  background: #ecf5ff;
+  background: var(--app-accent-soft);
 }
 .sl-line {
   display: flex;
@@ -448,12 +453,16 @@ onUnmounted(() => {
   align-items: center;
 }
 .sl-name {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
+  color: var(--app-text-primary);
+}
+.sl-item.active .sl-name {
+  color: var(--app-accent);
 }
 .sl-msg {
   font-size: 12px;
-  color: #888;
+  color: var(--app-text-secondary);
   margin: 4px 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -461,27 +470,33 @@ onUnmounted(() => {
 }
 .sl-time {
   font-size: 11px;
-  color: #bbb;
+  color: var(--app-text-tertiary);
 }
 .chat-box {
   flex: 1;
-  background: #fff;
-  border-radius: 6px;
+  background: var(--app-bg-surface);
+  border: 1px solid var(--app-separator);
+  border-radius: var(--app-radius-lg);
+  box-shadow: var(--app-shadow-card);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 .cb-head {
-  padding: 10px 14px;
-  border-bottom: 1px solid #eee;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--app-separator);
   display: flex;
   gap: 8px;
   align-items: center;
+  font-weight: 600;
+  color: var(--app-text-primary);
+  background: var(--app-material-bg);
 }
 .cb-body {
   flex: 1;
   overflow-y: auto;
-  padding: 14px;
-  background: #f5f5f5;
+  padding: 16px;
+  background: var(--app-bg-subtle);
 }
 .msg {
   display: flex;
@@ -492,28 +507,36 @@ onUnmounted(() => {
 }
 .bubble {
   max-width: 70%;
-  padding: 8px 12px;
-  border-radius: 8px;
+  padding: 9px 14px;
+  border-radius: 16px 16px 16px 5px;
   font-size: 14px;
   line-height: 1.5;
   word-break: break-all;
   background: #fff;
+  color: var(--app-text-primary);
+  border: 1px solid var(--app-separator);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
 }
 .msg.mine .bubble {
-  background: #409eff;
+  background: var(--app-accent);
   color: #fff;
+  border-color: transparent;
+  border-radius: 16px 16px 5px 16px;
 }
 .bubble-role {
   font-size: 11px;
   opacity: 0.7;
+  margin-bottom: 2px;
 }
 .order-card,
 .ticket-card {
   width: 76%;
   background: #fff;
-  border-radius: 8px;
-  padding: 10px 12px;
+  border: 1px solid var(--app-separator);
+  border-radius: 14px;
+  padding: 12px 14px;
   font-size: 13px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
 }
 .oc-head,
 .tc-head {
@@ -526,17 +549,17 @@ onUnmounted(() => {
 .oc-item {
   display: flex;
   justify-content: space-between;
-  color: #666;
+  color: var(--app-text-secondary);
 }
 .oc-foot {
   display: flex;
   justify-content: space-between;
-  border-top: 1px solid #f0f0f0;
-  margin-top: 6px;
-  padding-top: 6px;
+  border-top: 1px solid var(--app-separator);
+  margin-top: 8px;
+  padding-top: 8px;
 }
 .tc-reason {
-  color: #666;
+  color: var(--app-text-secondary);
   margin-bottom: 6px;
   line-height: 1.5;
 }
@@ -545,7 +568,7 @@ onUnmounted(() => {
 }
 .tc-reply {
   margin-top: 6px;
-  color: #333;
+  color: var(--app-text-primary);
 }
 .tc-actions {
   margin-top: 8px;
@@ -553,13 +576,15 @@ onUnmounted(() => {
   gap: 6px;
 }
 .price-num {
-  color: #f56c6c;
+  color: #ff3b30;
+  font-variant-numeric: tabular-nums;
 }
 .cb-input {
   display: flex;
   gap: 8px;
-  padding: 10px;
-  border-top: 1px solid #eee;
+  padding: 12px 14px 6px;
+  border-top: 1px solid var(--app-separator);
+  background: var(--app-bg-surface);
 }
 .tab-badge {
   margin-left: 6px;

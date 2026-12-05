@@ -2,6 +2,10 @@ server:
   port: 8081
 
 spring:
+  config:
+    import:
+      - optional:file:../.env[.properties]
+      - optional:file:./.env[.properties]
   profiles:
     active: dev
   servlet:
@@ -17,7 +21,7 @@ mybatis-plus:
 
 waimai:
   jwt:
-    secret: waimai-jwt-secret-key-please-change-in-production-0123456789
+    secret: ${WAIMAI_JWT_SECRET:waimai-jwt-secret-key-please-change-in-production-0123456789}
     access-ttl-hours: 2
     refresh-ttl-days: 7
   ai:

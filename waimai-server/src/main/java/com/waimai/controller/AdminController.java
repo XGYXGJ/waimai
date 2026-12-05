@@ -19,14 +19,18 @@ public class AdminController {
     private final AdminService adminService;
     private final OperationLogService operationLogService;
     private final com.waimai.service.BidHallService bidHallService;
+    private final com.waimai.service.ShopTrafficService shopTrafficService;
 
     /* ---------- 商户 ---------- */
 
     @GetMapping("/merchants")
     public R<Map<String, Object>> merchants(@RequestParam(required = false) Integer auditStatus,
+                                            @RequestParam(required = false) Integer openStatus,
+                                            @RequestParam(required = false) String keyword,
+                                            @RequestParam(required = false) String sort,
                                             @RequestParam(defaultValue = "1") int page,
                                             @RequestParam(defaultValue = "10") int size) {
-        return R.ok(adminService.merchants(auditStatus, page, size));
+        return R.ok(adminService.merchants(auditStatus, openStatus, keyword, sort, page, size));
     }
 
     @PutMapping("/merchants/{id}/audit")
@@ -35,13 +39,25 @@ public class AdminController {
         return R.ok();
     }
 
+    @GetMapping("/merchants/{id}/detail")
+    public R<Map<String, Object>> merchantDetail(@PathVariable Long id) {
+        return R.ok(adminService.merchantDetail(id));
+    }
+
     /* ---------- 骑手 ---------- */
 
     @GetMapping("/riders")
     public R<Map<String, Object>> riders(@RequestParam(required = false) Integer auditStatus,
+                                         @RequestParam(required = false) Integer workStatus,
+                                         @RequestParam(required = false) String keyword,
                                          @RequestParam(defaultValue = "1") int page,
                                          @RequestParam(defaultValue = "10") int size) {
-        return R.ok(adminService.riders(auditStatus, page, size));
+        return R.ok(adminService.riders(auditStatus, workStatus, keyword, page, size));
+    }
+
+    @GetMapping("/riders/{id}/detail")
+    public R<Map<String, Object>> riderDetail(@PathVariable Long id) {
+        return R.ok(adminService.riderDetail(id));
     }
 
     @PutMapping("/riders/{id}/audit")
@@ -54,9 +70,18 @@ public class AdminController {
 
     @GetMapping("/users")
     public R<Map<String, Object>> users(@RequestParam(required = false) String role,
+                                        @RequestParam(required = false) String keyword,
+                                        @RequestParam(required = false) Integer status,
+                                        @RequestParam(required = false) String orderFilter,
+                                        @RequestParam(required = false) String sort,
                                         @RequestParam(defaultValue = "1") int page,
                                         @RequestParam(defaultValue = "10") int size) {
-        return R.ok(adminService.users(role, page, size));
+        return R.ok(adminService.users(role, keyword, status, orderFilter, sort, page, size));
+    }
+
+    @GetMapping("/users/{id}/detail")
+    public R<Map<String, Object>> userDetail(@PathVariable Long id) {
+        return R.ok(adminService.userDetail(id));
     }
 
     @PutMapping("/users/{id}/status")
@@ -70,9 +95,17 @@ public class AdminController {
     @GetMapping("/orders")
     public R<Map<String, Object>> orders(@RequestParam(required = false) String keyword,
                                          @RequestParam(required = false) String status,
+                                         @RequestParam(required = false) Long merchantId,
+                                         @RequestParam(required = false) String startDate,
+                                         @RequestParam(required = false) String endDate,
                                          @RequestParam(defaultValue = "1") int page,
-                                         @RequestParam(defaultValue = "10") int size) {
-        return R.ok(adminService.orders(keyword, status, page, size));
+                                         @RequestParam(defaultValue = "20") int size) {
+        return R.ok(adminService.orders(keyword, status, merchantId, startDate, endDate, page, size));
+    }
+
+    @GetMapping("/orders/{id}/detail")
+    public R<Map<String, Object>> orderDetail(@PathVariable Long id) {
+        return R.ok(adminService.orderDetail(id));
     }
 
     @PutMapping("/orders/{id}/refund")
@@ -162,5 +195,14 @@ public class AdminController {
     @GetMapping("/recommend/funnel")
     public R<?> recommendFunnel() {
         return R.ok(adminService.recommendFunnel());
+    }
+
+    /* ---------- 店铺流量分析 ---------- */
+
+    /** 全平台或指定店铺的流量、来源渠道、购买率与竞价投流 ROI 面板 */
+    @GetMapping("/traffic/overview")
+    public R<Map<String, Object>> trafficOverview(@RequestParam(defaultValue = "7") int days,
+                                                  @RequestParam(required = false) Long merchantId) {
+        return R.ok(shopTrafficService.adminOverview(merchantId, days));
     }
 }

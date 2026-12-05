@@ -12,9 +12,15 @@
         <el-table-column prop="orderNo" label="订单号" width="180" />
         <!-- 后端给的是 addressText；addressSnapshot 是原始 JSON，绑上去会显示一整段 JSON -->
         <el-table-column prop="addressText" label="地址" show-overflow-tooltip />
-        <el-table-column prop="payAmount" label="金额" width="100" />
-        <el-table-column label="状态" width="100">
-          <template #default="{ row }">{{ statusText(row.status) }}</template>
+        <el-table-column label="金额" width="110">
+          <template #default="{ row }">
+            <span class="tabular-nums" style="font-weight: 600">¥{{ Number(row.payAmount || 0).toFixed(2) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="110">
+          <template #default="{ row }">
+            <el-tag size="small" :type="statusTagType(row.status)">{{ statusText(row.status) }}</el-tag>
+          </template>
         </el-table-column>
         <el-table-column label="操作" width="180">
           <template #default="{ row }">
@@ -47,6 +53,20 @@ function statusText(s?: string): string {
       PENDING_PAYMENT: '待支付', PAID: '待接单', ACCEPTED: '备餐中', WAITING_PICKUP: '待取餐',
       DELIVERING: '配送中', DELIVERED: '已送达', CANCELLED: '已取消', REFUNDED: '已退款',
     }[s || ''] || s || ''
+  );
+}
+
+function statusTagType(s?: string): any {
+  return (
+    {
+      PAID: 'warning',
+      ACCEPTED: 'primary',
+      WAITING_PICKUP: 'primary',
+      DELIVERING: 'primary',
+      DELIVERED: 'success',
+      CANCELLED: 'info',
+      REFUNDED: 'info',
+    }[s || ''] || 'info'
   );
 }
 

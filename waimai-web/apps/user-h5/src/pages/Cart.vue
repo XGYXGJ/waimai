@@ -18,7 +18,9 @@
       <!-- 店铺 -->
       <section class="card">
         <div class="row">
-          <van-icon name="shop-o" size="18" class="row-icon" />
+          <span class="squircle-icon squircle-icon--shop">
+            <van-icon name="shop-o" size="18" />
+          </span>
           <div class="row-main">
             <h2 class="shop-name">{{ merchantName || '商家' }}</h2>
             <p class="shop-status" v-if="shopStatusLabel">{{ shopStatusLabel }}</p>
@@ -27,20 +29,24 @@
       </section>
 
       <!-- 收货地址 -->
-      <section class="card card--tap" v-if="selectedAddress" @click="showAddress = true">
+      <section class="card card--tap pressable" v-if="selectedAddress" @click="showAddress = true">
         <div class="row">
-          <van-icon name="location-o" size="18" class="row-icon" />
+          <span class="squircle-icon squircle-icon--loc">
+            <van-icon name="location" size="18" />
+          </span>
           <div class="row-main">
             <div class="addr-detail">{{ selectedAddress.detail }}</div>
             <div class="addr-contact">{{ selectedAddress.contact }} {{ selectedAddress.phone }}</div>
           </div>
-          <van-tag v-if="!hasCoords(selectedAddress)" type="warning" size="mini">未设位置</van-tag>
+          <van-tag v-if="!hasCoords(selectedAddress)" type="warning" round size="mini">未设位置</van-tag>
           <van-icon name="arrow" size="12" class="row-arrow" />
         </div>
       </section>
-      <section class="card card--tap" v-else @click="openAddressPicker">
+      <section class="card card--tap pressable" v-else @click="openAddressPicker">
         <div class="row">
-          <van-icon name="location-o" size="18" class="row-icon" />
+          <span class="squircle-icon squircle-icon--loc">
+            <van-icon name="location" size="18" />
+          </span>
           <span class="row-main addr-empty">请填写收货地址</span>
           <van-icon name="arrow" size="12" class="row-arrow" />
         </div>
@@ -62,18 +68,27 @@
       <section class="card">
         <h2 class="card-title">商品清单</h2>
         <div class="cart-item" v-for="item in items" :key="item.dishId">
+          <div
+            class="ci-thumb"
+            :style="item.image ? { backgroundImage: `url(${item.image})`, backgroundSize: 'cover', backgroundPosition: 'center' } : {}"
+            aria-hidden="true"
+          >
+            <span v-if="!item.image">{{ (item.dishName || '菜')[0] }}</span>
+          </div>
           <div class="ci-main">
             <div class="ci-name">
               {{ item.dishName }}
-              <van-tag v-if="item.dishStatus !== undefined && item.dishStatus !== 1" type="danger" size="mini">已下架</van-tag>
-              <van-tag v-else-if="isStockShort(item)" type="warning" size="mini">库存不足</van-tag>
+              <van-tag v-if="item.dishStatus !== undefined && item.dishStatus !== 1" type="danger" round size="mini">已下架</van-tag>
+              <van-tag v-else-if="isStockShort(item)" type="warning" round size="mini">库存不足</van-tag>
             </div>
             <div class="ci-price">
               <span class="price">{{ money(item.price) }}</span>
-              <span class="ci-unit"> x {{ qtyOf(item) }}</span>
+              <span class="ci-unit"> × {{ qtyOf(item) }}</span>
             </div>
           </div>
           <van-stepper
+            theme="round"
+            button-size="22"
             :model-value="qtyOf(item)"
             :min="0"
             :max="maxQty(item)"
@@ -145,6 +160,7 @@
 
     <!-- 地址选择 -->
     <van-popup v-model:show="showAddress" position="bottom" round :style="{ maxHeight: '70%' }">
+      <div class="sheet-handle"></div>
       <div class="popup-title">选择收货地址</div>
       <div class="popup-body">
         <van-cell
@@ -168,6 +184,7 @@
 
     <!-- 地址编辑（下单时可直接填写详细地址） -->
     <van-popup v-model:show="showEditor" position="bottom" round :style="{ height: '90%' }">
+      <div class="sheet-handle"></div>
       <div class="popup-title">{{ editingAddress?.id ? '编辑收货地址' : '新增收货地址' }}</div>
       <div class="popup-body">
         <AddressEditor v-if="showEditor" :address="editingAddress" @saved="onAddressSaved" />
@@ -176,6 +193,7 @@
 
     <!-- 优惠券选择 -->
     <van-popup v-model:show="showCoupons" position="bottom" round :style="{ maxHeight: '60%' }">
+      <div class="sheet-handle"></div>
       <div class="popup-title">选择优惠券</div>
       <van-cell title="不使用优惠券" clickable @click="clearCoupon">
         <template #right-icon>
@@ -211,6 +229,7 @@ import AddressEditor from '@/components/AddressEditor.vue';
 import {
   apiCartList, apiCartClear, apiAddresses, apiOrderCreate, apiOrderPreview, apiReceiveCoupon, apiCartUpdate,
 } from '@/api';
+import { getShopSource } from '@/utils/traffic';
 
 /** 业务错误码（与后端 ResultCode 对应）：用来把「重复提交」「状态已变更」分流处理 */
 const CODE_REPEAT_SUBMIT = 40013;
@@ -552,6 +571,7 @@ async function submit() {
       userCouponId: couponId,
       remark: remark.value,
       clientToken: clientToken.value,
+      source: merchantId.value ? getShopSource(merchantId.value) : 'DIRECT',
     });
     const orderId = order?.id ?? order?.orderId;
     if (!orderId) {
@@ -694,12 +714,13 @@ onMounted(load);
   cursor: pointer;
 }
 
-/* ---------------- 通用卡片与行 ---------------- */
+/* ---------------- Apple Inset Grouped 卡片与行 ---------------- */
 .card {
-  margin: var(--wm-space-3);
-  padding: var(--wm-space-4);
+  margin: 10px 12px;
+  padding: 14px 16px;
   background: var(--wm-bg-card);
-  border-radius: var(--wm-radius-lg);
+  border-radius: 18px;
+  border: 0.5px solid var(--wm-hairline);
   box-shadow: var(--wm-shadow-1);
 }
 
@@ -711,15 +732,35 @@ onMounted(load);
   box-shadow: var(--wm-shadow-2);
 }
 
+.squircle-icon {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+}
+
+.squircle-icon--shop {
+  background: var(--wm-amber-bg);
+  color: var(--wm-amber-text);
+}
+
+.squircle-icon--loc {
+  background: var(--wm-primary-50);
+  color: var(--wm-primary);
+}
+
 /* 备注卡片：内边距交给 van-field 自己，避免双层留白 */
 .card--flat {
-  padding: 0;
+  padding: 4px 0;
 }
 
 .card-title {
-  margin-bottom: var(--wm-space-2);
-  font-size: var(--wm-font-lg);
-  font-weight: 600;
+  margin-bottom: 6px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
   line-height: var(--wm-leading-tight);
   color: var(--wm-text-1);
 }
@@ -829,7 +870,22 @@ onMounted(load);
 }
 
 .cart-item + .cart-item {
-  border-top: 1px solid var(--wm-border);
+  border-top: 0.5px solid var(--wm-hairline);
+}
+
+.ci-thumb {
+  flex: 0 0 46px;
+  width: 46px;
+  height: 46px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: var(--wm-primary-50);
+  color: var(--wm-primary);
+  font-size: 16px;
+  font-weight: 700;
+  border: 0.5px solid var(--wm-hairline);
+  overflow: hidden;
 }
 
 .ci-main {
@@ -875,7 +931,7 @@ onMounted(load);
   gap: var(--wm-space-3);
   min-height: var(--wm-tap-min);
   padding-top: var(--wm-space-3);
-  border-top: 1px solid var(--wm-border);
+  border-top: 0.5px solid var(--wm-hairline);
 }
 
 .fee-main {
@@ -909,43 +965,55 @@ onMounted(load);
   background: transparent;
 }
 
-/* ---------------- 底部固定提交栏 ---------------- */
+/* ---------------- Apple 毛玻璃底部提交栏 ---------------- */
 .submit-bar {
   position: fixed;
   bottom: 0;
   left: 0;
   right: 0;
-  z-index: 10;
+  z-index: 20;
+  max-width: 1120px;
+  margin: 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--wm-space-3);
-  padding: var(--wm-space-3) var(--wm-space-4);
-  padding-bottom: calc(var(--wm-space-3) + env(safe-area-inset-bottom));
-  background: var(--wm-bg-card);
-  border-top: 1px solid var(--wm-border);
-  box-shadow: var(--wm-shadow-1);
+  padding: 10px 16px;
+  padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  background: var(--wm-material-bg);
+  backdrop-filter: var(--wm-material-blur);
+  -webkit-backdrop-filter: var(--wm-material-blur);
+  border-top: 0.5px solid var(--wm-border);
 }
 
 .total {
   flex: 1;
   min-width: 0;
-  font-size: var(--wm-font-md);
+  font-size: 14px;
   color: var(--wm-text-2);
 }
 
 .total-price {
-  font-size: var(--wm-font-xl);
+  font-size: 21px;
 }
 
-/* ---------------- 弹层 ---------------- */
+/* ---------------- Apple Sheet 弹层 ---------------- */
+.sheet-handle {
+  width: 36px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(60, 60, 67, 0.22);
+  margin: 8px auto 2px;
+}
+
 .popup-title {
-  padding: var(--wm-space-4);
+  padding: 10px 16px 12px;
   text-align: center;
-  font-size: var(--wm-font-lg);
+  font-size: 16px;
   font-weight: 600;
   line-height: var(--wm-leading-tight);
   color: var(--wm-text-1);
+  border-bottom: 0.5px solid var(--wm-hairline);
 }
 
 .popup-body {

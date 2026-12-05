@@ -42,7 +42,19 @@ function renderCharts() {
         grid: { top: 5, bottom: 5, left: 5, right: 5 },
         xAxis: { type: 'category', data: dates, show: false },
         yAxis: { type: 'value', show: false },
-        series: [{ type: 'line', data: qtys, smooth: true, showSymbol: false, lineStyle: { color: '#ff6034' }, areaStyle: { opacity: 0.1 } }],
+        series: [{
+          type: 'line',
+          data: qtys,
+          smooth: true,
+          showSymbol: false,
+          lineStyle: { color: '#ff6a00', width: 2 },
+          areaStyle: {
+            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+              { offset: 0, color: 'rgba(255, 106, 0, 0.22)' },
+              { offset: 1, color: 'rgba(255, 106, 0, 0.0)' },
+            ]),
+          },
+        }],
       });
     });
   });

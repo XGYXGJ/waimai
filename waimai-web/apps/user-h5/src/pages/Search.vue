@@ -25,7 +25,12 @@
       </h2>
 
       <div class="list">
-        <div class="merchant-item" v-for="m in merchants" :key="m.id" @click="$router.push(`/merchant/${m.id}`)">
+        <div
+          class="merchant-item"
+          v-for="(m, idx) in merchants"
+          :key="m.id"
+          @click="openMerchant(m, idx)"
+        >
           <div class="merchant-body">
             <div class="merchant-name">
               <span class="merchant-title">{{ m.shopName }}</span>
@@ -44,7 +49,12 @@
 
       <template v-if="dishes.length">
         <h2 class="block-title dish-title">相关菜品</h2>
-        <div class="dish-item" v-for="d in dishes" :key="d.dishId" @click="$router.push(`/merchant/${d.merchantId}`)">
+        <div
+          class="dish-item"
+          v-for="d in dishes"
+          :key="d.dishId"
+          @click="$router.push({ path: `/merchant/${d.merchantId}`, query: { source: 'SEARCH' } })"
+        >
           <span class="dish-name">{{ d.dishName }}</span>
           <span class="price">{{ d.price }}</span>
         </div>
@@ -57,15 +67,24 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
-import { useRoute } from 'vue-router';
-import { apiMerchantList, apiSearchDishes, apiSearchHistory, apiSaveSearch } from '@/api';
+import { useRoute, useRouter } from 'vue-router';
+import { apiMerchantList, apiSearchDishes, apiSearchHistory, apiSaveSearch, apiAdClick } from '@/api';
+import { trackImpressions, type TrafficSource } from '@/utils/traffic';
 
 const route = useRoute();
+const router = useRouter();
 const keyword = ref((route.query.keyword as string) || '');
 const history = ref<string[]>([]);
 const merchants = ref<any[]>([]);
 const dishes = ref<any[]>([]);
 const searched = ref(false);
+
+function openMerchant(m: any, idx: number) {
+  if (m?.isAd && m?.adCampaignId) {
+    apiAdClick(Number(m.adCampaignId), idx + 1).catch(() => {});
+  }
+  router.push({ path: `/merchant/${m.id}`, query: { source: m?.isAd ? 'SEARCH_AD' : 'SEARCH' } });
+}
 
 async function search() {
   const k = keyword.value.trim();
@@ -75,10 +94,21 @@ async function search() {
   try {
     const m: any = await apiMerchantList({ keyword: k });
     merchants.value = m.records || [];
+    trackImpressions(
+      merchants.value.map((x: any) => ({
+        merchantId: x.id,
+        source: (x.isAd ? 'SEARCH_AD' : 'SEARCH') as TrafficSource,
+      }))
+    );
   } catch {}
   try {
     const d: any = await apiSearchDishes(k);
     dishes.value = d.records || [];
+    trackImpressions(
+      dishes.value
+        .filter((x: any) => x.merchantId)
+        .map((x: any) => ({ merchantId: x.merchantId, source: 'SEARCH' as TrafficSource }))
+    );
   } catch {}
 }
 

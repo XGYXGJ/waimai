@@ -139,6 +139,18 @@ public class MerchantService {
         int from = Math.min((page - 1) * size, total);
         int to = Math.min(from + size, total);
         List<Map<String, Object>> pageRecords = new ArrayList<>(merged.subList(from, to));
+
+        // 记录本页竞价广告曝光（clicked=0，不扣费，仅用于曝光留痕与统计）
+        Long uid = UserContextUserId();
+        for (int i = 0; i < pageRecords.size(); i++) {
+            Map<String, Object> item = pageRecords.get(i);
+            if (Boolean.TRUE.equals(item.get("isAd")) && item.get("adCampaignId") != null) {
+                try {
+                    long cid = ((Number) item.get("adCampaignId")).longValue();
+                    bidService.log(cid, uid, from + i + 1, 0);
+                } catch (Exception ignored) { }
+            }
+        }
         attachFeedExtras(pageRecords);
         return Map.of("records", pageRecords, "total", total, "pages", (total + size - 1) / size);
     }

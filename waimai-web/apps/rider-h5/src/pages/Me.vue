@@ -2,14 +2,26 @@
   <div class="me-page">
     <van-nav-bar title="我的" left-arrow @click-left="goBack" />
 
-    <!-- 身份卡：一眼看清当前登录的是哪个骑手账号（work_status 与抢单/送达联动） -->
+    <!-- 身份卡：Apple Wallet 风格骑手名片 -->
     <div class="id-card">
       <div class="avatar">{{ (info?.realName || '骑').charAt(0) }}</div>
       <div class="id-main">
         <div class="name">{{ info?.realName || '加载中…' }}</div>
         <div class="phone">{{ info?.phone || fallbackId }}</div>
       </div>
-      <van-tag :type="statusTagType" round>{{ statusText }}</van-tag>
+      <span class="work-pill" :class="`work-pill--${info?.workStatus ?? 0}`">{{ statusText }}</span>
+    </div>
+
+    <!-- 今日数据双联卡片 -->
+    <div class="stats-row">
+      <div class="stat-tile">
+        <span class="stat-num">{{ info?.todayOrders ?? 0 }}</span>
+        <span class="stat-label">今日配送（单）</span>
+      </div>
+      <div class="stat-tile">
+        <span class="stat-num stat-num--active">{{ info?.inFlightOrders ?? 0 }}</span>
+        <span class="stat-label">当前在途（单）</span>
+      </div>
     </div>
 
     <van-cell-group inset class="grp">
@@ -140,44 +152,108 @@ onMounted(load);
 <style scoped>
 .me-page {
   min-height: 100vh;
-  padding-bottom: calc(20px + env(safe-area-inset-bottom));
-  background: #f7f8fa;
+  padding-bottom: calc(74px + env(safe-area-inset-bottom));
+  background: var(--rider-bg-page);
 }
 
 .id-card {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   margin: 12px;
-  padding: 16px 14px;
-  background: #fff;
-  border-radius: 10px;
+  padding: 18px 16px;
+  background: var(--rider-bg-card);
+  border-radius: var(--rider-radius-lg);
+  border: 0.5px solid var(--rider-hairline);
+  box-shadow: var(--rider-shadow-1);
 }
+
 .avatar {
-  width: 48px;
-  height: 48px;
+  width: 56px;
+  height: 56px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: #07c160;
+  background: linear-gradient(145deg, var(--rider-primary-light) 0%, var(--rider-primary) 100%);
   color: #fff;
-  font-size: 18px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  font-size: 22px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  box-shadow: var(--rider-shadow-primary);
 }
+
 .id-main {
   flex: 1;
   min-width: 0;
 }
+
 .name {
-  font-size: 16px;
-  font-weight: 600;
-  color: #222;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--rider-text-1);
 }
+
 .phone {
-  margin-top: 2px;
+  margin-top: 3px;
   font-size: 13px;
-  color: #999;
+  color: var(--rider-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.work-pill {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: var(--rider-radius-full);
+  background: var(--rider-bg-fill);
+  color: var(--rider-text-3);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.work-pill--1 {
+  background: var(--rider-primary-50);
+  color: var(--rider-primary-dark);
+}
+
+.work-pill--2 {
+  background: var(--rider-amber-50);
+  color: var(--rider-amber-text);
+}
+
+.stats-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 12px 12px;
+}
+
+.stat-tile {
+  background: var(--rider-bg-card);
+  border-radius: 16px;
+  padding: 14px 16px;
+  border: 0.5px solid var(--rider-hairline);
+  box-shadow: var(--rider-shadow-1);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stat-num {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--rider-text-1);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-num--active {
+  color: var(--rider-primary);
+}
+
+.stat-label {
+  font-size: 12px;
+  color: var(--rider-text-3);
 }
 
 .grp {
@@ -185,7 +261,14 @@ onMounted(load);
 }
 
 .logout-wrap {
-  padding: 20px 16px;
+  padding: 16px 12px 8px;
+}
+
+.logout-wrap :deep(.van-button) {
+  min-height: var(--rider-tap-min);
+  font-weight: 600;
+  background: var(--rider-bg-card);
+  border-color: rgba(255, 59, 48, 0.25);
 }
 
 .ticket-sheet {
@@ -193,33 +276,40 @@ onMounted(load);
   overflow-y: auto;
   padding: 4px 16px 20px;
 }
+
 .t-empty {
   padding: 30px 0;
   text-align: center;
-  color: #999;
+  color: var(--rider-text-4);
   font-size: 13px;
 }
+
 .t-item {
   padding: 12px 0;
-  border-bottom: 1px solid #f2f3f5;
+  border-bottom: 0.5px solid var(--rider-hairline);
 }
+
 .t-head {
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: 14px;
 }
+
 .t-amt {
-  font-weight: 600;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
+
 .t-reason {
   margin-top: 4px;
   font-size: 13px;
-  color: #666;
+  color: var(--rider-text-2);
 }
+
 .t-reply {
   margin-top: 4px;
   font-size: 12px;
-  color: #07c160;
+  color: var(--rider-primary-dark);
 }
 </style>

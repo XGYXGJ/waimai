@@ -6,62 +6,64 @@
       </template>
     </van-nav-bar>
 
-    <div v-if="hasLoc" class="loc-bar">
-      <van-icon name="location-o" />
-      <span>已按距离排序，优先派最近的单</span>
-    </div>
-    <div v-else class="loc-bar warn">
-      <van-icon name="info-o" />
-      <span>未上报位置，按下单时间排序</span>
+    <div class="status-banner-wrap">
+      <div v-if="hasLoc" class="loc-pill">
+        <span class="pulse-dot"></span>
+        <span>已按实时距离排序，优先推荐附近订单</span>
+      </div>
+      <div v-else class="loc-pill loc-pill--warn">
+        <van-icon name="info-o" size="14" />
+        <span>未上报位置，当前按下单时间排序</span>
+      </div>
     </div>
 
     <van-pull-refresh v-model="refreshing" @refresh="load">
-      <div class="order-card" v-for="o in orders" :key="o.orderId">
-        <div class="card-head">
-          <div class="shop">
-            <span class="shop-name">{{ o.merchantName || '未知商家' }}</span>
-            <van-tag v-if="o.pickupDistanceKm != null" type="primary" plain round>
-              取货 {{ formatDistance(o.pickupDistanceKm) }}
-            </van-tag>
-            <van-tag v-else type="default" plain round>距离未知</van-tag>
+      <div class="order-grid">
+        <article class="order-card pressable" v-for="o in orders" :key="o.orderId">
+          <div class="card-head">
+            <div class="shop">
+              <span class="shop-name">{{ o.merchantName || '未知商家' }}</span>
+              <span v-if="o.pickupDistanceKm != null" class="dist-pill dist-pill--blue">
+                取货 {{ formatDistance(o.pickupDistanceKm) }}
+              </span>
+              <span v-else class="dist-pill">距离未知</span>
+            </div>
+            <span class="order-no">#{{ String(o.orderNo || '').slice(-6) || o.orderId }}</span>
           </div>
-          <span class="order-no">{{ o.orderNo }}</span>
-        </div>
 
-        <div class="card-addr">
-          <div class="addr-line">
-            <van-icon name="location-o" class="ico" />
-            <span class="addr-text">{{ o.addressText || '未填写收货地址' }}</span>
+          <div class="route-box">
+            <div class="addr-line">
+              <span class="route-dot route-dot--to"></span>
+              <span class="addr-text">{{ o.addressText || '未填写收货地址' }}</span>
+            </div>
+            <div class="addr-line addr-sub" v-if="o.contact || o.phone">
+              <van-icon name="phone-o" size="13" class="ico" />
+              <span class="addr-text">{{ o.contact || '匿名' }} {{ o.phone }}</span>
+            </div>
           </div>
-          <div class="addr-line" v-if="o.contact || o.phone">
-            <van-icon name="phone-o" class="ico" />
-            <span class="addr-text">
-              {{ o.contact || '匿名' }} {{ o.phone }}
-            </span>
-          </div>
-        </div>
 
-        <div class="fee-row">
-          <div class="fee">
-            <span class="fee-label">配送费</span>
-            <span class="fee-value">{{ formatMoney(o.deliveryFee) }}</span>
+          <div class="fee-row">
+            <div class="fee">
+              <span class="fee-label">配送费</span>
+              <span class="fee-value">{{ formatMoney(o.deliveryFee) }}</span>
+            </div>
+            <div class="fee">
+              <span class="fee-label">配送里程</span>
+              <span class="fee-value">{{ distText(o.distanceKm) }}</span>
+            </div>
+            <div class="fee income">
+              <span class="fee-label">预计到手</span>
+              <span class="fee-value">{{ formatMoney(o.riderIncome) }}</span>
+            </div>
           </div>
-          <div class="fee">
-            <span class="fee-label">配送里程</span>
-            <span class="fee-value">{{ distText(o.distanceKm) }}</span>
-          </div>
-          <div class="fee income">
-            <span class="fee-label">预计到手</span>
-            <span class="fee-value">{{ formatMoney(o.riderIncome) }}</span>
-          </div>
-        </div>
 
-        <div class="card-foot">
-          <span class="time">{{ formatDateTime(o.createdAt) }} 下单</span>
-          <van-button size="small" type="primary" color="#07c160" round @click="grab(o.orderId)">
-            抢单
-          </van-button>
-        </div>
+          <div class="card-foot">
+            <span class="time">{{ formatDateTime(o.createdAt) }} 下单</span>
+            <van-button size="small" type="primary" color="var(--rider-primary)" round @click="grab(o.orderId)">
+              立即抢单
+            </van-button>
+          </div>
+        </article>
       </div>
       <van-empty v-if="!orders.length && !loadFailed" description="暂无待接订单" />
       <!-- 区分「加载失败」与「暂无订单」：静默 catch 会让两者看起来一样 -->
@@ -149,64 +151,61 @@ onMounted(async () => {
 <style scoped>
 .hall {
   min-height: 100vh;
-  background: #f0f4f0;
-  padding-bottom: 80px;
-  box-sizing: border-box;
+  background: var(--rider-bg-page);
+  padding-bottom: calc(74px + env(safe-area-inset-bottom));
 }
 
-:deep(.van-nav-bar) {
-  background: #07c160;
+.status-banner-wrap {
+  padding: 10px 12px 2px;
 }
 
-:deep(.van-nav-bar .van-nav-bar__title) {
-  color: #ffffff;
-  font-weight: 600;
-}
-
-:deep(.van-nav-bar .van-icon) {
-  color: #ffffff;
-}
-
-:deep(.van-nav-bar__text) {
-  color: #ffffff;
-}
-
-.loc-bar {
-  height: 6px;
-  background: #07c160;
-}
-
-.loc-bar.warn {
-  height: 36px;
-  background: #fff7e6;
-  color: #fa8c16;
-  font-size: 13px;
+.loc-pill {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 0 12px;
+  gap: 8px;
+  padding: 9px 13px;
+  border-radius: 12px;
+  background: var(--rider-primary-50);
+  color: var(--rider-primary-dark);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.loc-pill--warn {
+  background: var(--rider-amber-50);
+  color: var(--rider-amber-text);
+}
+
+.pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--rider-primary);
+  box-shadow: 0 0 0 3px rgba(36, 180, 90, 0.22);
+  flex-shrink: 0;
+}
+
+.order-grid {
+  padding: 8px 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .order-card {
-  background: #ffffff;
-  margin: 10px 12px;
-  padding: 16px;
-  border-radius: 12px;
-  box-shadow: 0 4px 16px rgba(7, 193, 96, 0.12), 0 2px 6px rgba(0, 0, 0, 0.06);
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
-}
-
-.order-card:active {
-  transform: scale(0.99);
-  box-shadow: 0 8px 24px rgba(7, 193, 96, 0.22), 0 4px 10px rgba(0, 0, 0, 0.1);
+  background: var(--rider-bg-card);
+  padding: 15px 14px 14px;
+  border-radius: var(--rider-radius-lg);
+  border: 0.5px solid var(--rider-hairline);
+  box-shadow: var(--rider-shadow-1);
 }
 
 .card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 12px;
+  gap: 8px;
+  margin-bottom: 10px;
 }
 
 .shop {
@@ -218,41 +217,79 @@ onMounted(async () => {
 }
 
 .shop-name {
-  font-size: 15px;
-  font-weight: bold;
-  color: #1a1a1a;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--rider-text-1);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.order-no {
-  font-size: 12px;
-  color: #999999;
+.dist-pill {
   flex-shrink: 0;
-  margin-left: 8px;
+  padding: 2px 7px;
+  border-radius: var(--rider-radius-full);
+  background: var(--rider-bg-fill);
+  color: var(--rider-text-3);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
-.card-addr {
-  margin: 10px 0;
+.dist-pill--blue {
+  background: var(--rider-blue-50);
+  color: var(--rider-blue);
+}
+
+.order-no {
+  font-size: 12px;
+  color: var(--rider-text-4);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.route-box {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--rider-bg-page);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
 }
 
 .addr-line {
   display: flex;
-  gap: 4px;
-  color: #333;
+  align-items: flex-start;
+  gap: 7px;
+  color: var(--rider-text-1);
   font-size: 13px;
-  line-height: 1.5;
+  font-weight: 500;
+  line-height: 1.45;
 }
 
-.addr-line + .addr-line {
-  margin-top: 2px;
+.addr-sub {
+  color: var(--rider-text-3);
+  font-weight: 400;
+  font-size: 12px;
+}
+
+.route-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-top: 6px;
+  flex-shrink: 0;
+}
+
+.route-dot--to {
+  background: var(--rider-primary);
 }
 
 .ico {
   flex-shrink: 0;
   margin-top: 2px;
-  color: #07c160;
+  color: var(--rider-text-3);
 }
 
 .addr-text {
@@ -264,8 +301,8 @@ onMounted(async () => {
   align-items: center;
   margin: 12px 0;
   padding: 10px 0;
-  border-top: 1px solid #eef4ee;
-  border-bottom: 1px solid #eef4ee;
+  border-top: 0.5px solid var(--rider-hairline);
+  border-bottom: 0.5px solid var(--rider-hairline);
 }
 
 .fee {
@@ -273,46 +310,49 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
 }
 
 .fee + .fee {
-  border-left: 1px solid #eef4ee;
+  border-left: 0.5px solid var(--rider-hairline);
 }
 
 .fee-label {
   font-size: 11px;
-  color: #999999;
+  color: var(--rider-text-3);
 }
 
 .fee-value {
   font-size: 14px;
-  font-weight: bold;
-  color: #333333;
+  font-weight: 700;
+  color: var(--rider-text-1);
+  font-variant-numeric: tabular-nums;
 }
 
 .income .fee-value {
-  color: #07c160;
-  font-size: 16px;
+  color: var(--rider-primary);
+  font-size: 17px;
 }
 
 .card-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 12px;
+  gap: 8px;
 }
 
 .time {
   font-size: 12px;
-  color: #999999;
+  color: var(--rider-text-4);
+  font-variant-numeric: tabular-nums;
 }
 
 :deep(.card-foot .van-button--primary) {
-  min-width: 72px;
+  min-width: 88px;
   height: 36px;
-  font-size: 14px;
-  font-weight: bold;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: var(--rider-shadow-primary);
 }
 
 .load-failed {
@@ -321,5 +361,13 @@ onMounted(async () => {
   align-items: center;
   gap: 10px;
   padding: 20px 0;
+}
+
+@media (min-width: 768px) {
+  .order-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
 }
 </style>

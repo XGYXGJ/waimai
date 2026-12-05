@@ -27,6 +27,14 @@ public class WebDTO {
     }
 
     @Data
+    public static class ProfileUpdateReq {
+        private String nickname;
+        private String avatar;
+        private String oldPassword;
+        private String newPassword;
+    }
+
+    @Data
     public static class OrderCreateReq {
         private Long merchantId;
         private Long addressId;
@@ -37,6 +45,8 @@ public class WebDTO {
          * 连点 / 弱网重试时后端只会落一笔订单；不传则退化为无幂等保护。
          */
         private String clientToken;
+        /** 进店流量来源渠道（如 HOME_HALL / STAR_HALL / SEARCH / SEARCH_AD / RECOMMEND / AI_CHAT / DIRECT） */
+        private String source;
     }
 
     @Data
@@ -194,5 +204,30 @@ public class WebDTO {
         private Double deliveryRadiusKm;
         private Double packageFee;
         private Integer openStatus;
+    }
+
+    /* ---------- 店铺流量埋点上报 ---------- */
+
+    @Data
+    public static class TrafficEventItem {
+        private Long merchantId;
+        /** IMPRESSION / ENTER / CART_ADD */
+        private String eventType;
+        /** HOME_HALL / STAR_HALL / SEARCH / SEARCH_AD / RECOMMEND / AI_CHAT / DIRECT */
+        private String source;
+        private Long dishId;
+    }
+
+    @Data
+    public static class TrafficTrackReq {
+        /** 客户端生成的匿名访客 ID（已登录时后端自动覆盖为 u:{userId}） */
+        private String visitorKey;
+        /** 单条模式字段 */
+        private Long merchantId;
+        private String eventType;
+        private String source;
+        private Long dishId;
+        /** 批量模式（首页/搜索列表曝光一次批量上报） */
+        private java.util.List<TrafficEventItem> events;
     }
 }
