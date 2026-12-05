@@ -25,10 +25,16 @@ public class RiderImController {
 
     private final ImService imService;
 
-    /** 我的会话（仅自己配送过、且仍在沟通有效期内的订单） */
+    /** 我的会话（自己配送过的全部订单会话，15 天内可继续沟通，超期只读保留历史） */
     @GetMapping("/sessions")
     public R<List<Map<String, Object>>> sessions() {
         return R.ok(imService.riderSessions(UserContext.userId()));
+    }
+
+    @PostMapping("/sessions/read-all")
+    public R<Void> markAllRead() {
+        imService.markAllRiderRead(UserContext.userId());
+        return R.ok();
     }
 
     /** 按订单开启（或获取）会话 */

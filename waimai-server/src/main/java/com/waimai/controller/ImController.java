@@ -24,6 +24,13 @@ public class ImController {
         return R.ok(imService.mySessions(UserContext.userId()));
     }
 
+    /** 一键标记全部会话已读 */
+    @PostMapping("/sessions/read-all")
+    public R<Void> markAllRead() {
+        imService.markAllUserRead(UserContext.userId());
+        return R.ok();
+    }
+
     /** 按订单开启（或获取）会话，返回会话详情 */
     @PostMapping("/session/open")
     public R<Map<String, Object>> open(@RequestBody WebDTO.ImOpenReq req) {

@@ -11,13 +11,13 @@
       <span class="party-text">{{ memberText }}</span>
     </div>
 
-    <!-- 送达后 30 分钟窗口：到点后禁言，说明原因 -->
+    <!-- 送达后 15 天窗口：到点后禁言，说明精准原因 -->
     <van-notice-bar
       v-if="session && session.chatOpen === false"
       left-icon="warning-o"
       color="#ed6a0c"
       background="#fffbe8"
-      text="沟通已关闭：订单送达后 30 分钟内可反馈问题，超时请联系客服"
+      :text="session.chatCloseReason || '沟通已关闭：订单送达后 15 天内可反馈问题，超时请联系客服'"
     />
 
     <div class="msg-list" ref="listRef">
@@ -29,17 +29,23 @@
         v-for="m in records"
         :key="m.id"
         class="msg-row"
-        :class="{ mine: m.senderRole === 'RIDER', sys: m.senderRole === 'SYSTEM' }"
+        :class="{
+          mine: m.senderRole === 'RIDER',
+          sys: m.senderRole === 'SYSTEM' && m.msgType !== 'ORDER' && m.msgType !== 'TICKET',
+        }"
       >
-        <div v-if="m.senderRole === 'SYSTEM'" class="bubble sys">
+        <div
+          v-if="m.senderRole === 'SYSTEM' && m.msgType !== 'ORDER' && m.msgType !== 'TICKET'"
+          class="bubble sys"
+        >
           {{ m.content }}
         </div>
 
         <template v-else>
-          <div class="avatar">{{ avatarChar(m) }}</div>
+          <div class="avatar" :class="m.senderRole.toLowerCase()">{{ avatarChar(m) }}</div>
           <div class="bubble-wrap">
             <div class="who">{{ m.senderRole === 'RIDER' ? '我' : roleLabel(m.senderRole) }}</div>
-            <div class="bubble">
+            <div class="bubble" :class="{ 'bubble--card': m.msgType === 'ORDER' || m.msgType === 'TICKET' }">
               <!-- 图片 -->
               <div v-if="m.msgType === 'IMAGE'" class="imgs">
                 <img v-for="(u, i) in imagesOf(m)" :key="i" :src="u" class="img" @click="preview(imagesOf(m), i)" />
@@ -67,6 +73,7 @@
     <van-popup v-model:show="showMembers" position="bottom" round>
       <div class="members">
         <div class="members-t">本单沟通对象</div>
+        <div class="member"><span class="k">顾客</span><span class="v">{{ session?.customerName || '顾客' }}</span></div>
         <div class="member"><span class="k">商家</span><span class="v">{{ session?.merchantName || '—' }}</span></div>
         <div class="member"><span class="k">骑手</span><span class="v">{{ session?.riderName || '我' }}</span></div>
         <div class="member"><span class="k">订单</span><span class="v">{{ session?.orderNo || '—' }}<span v-if="session?.payAmount != null"> · ¥{{ session.payAmount }}</span></span></div>
@@ -75,6 +82,17 @@
         </div>
       </div>
     </van-popup>
+
+    <!-- 骑手单手快捷短语（配送路上可一键发送） -->
+    <div class="quick-bar" v-if="session && session.chatOpen !== false">
+      <button
+        v-for="q in quickReplies"
+        :key="q"
+        type="button"
+        class="quick-pill"
+        @click="sendQuick(q)"
+      >{{ q }}</button>
+    </div>
 
     <!-- 输入区：送达 30 分钟后置灰；会话还没拿到时同样置灰 ——
          否则在 apiImOpen 返回前点发送会读 session.value.id 抛 TypeError，
@@ -88,7 +106,7 @@
         type="primary"
         disabled
       >
-        {{ session ? '沟通已关闭' : '正在进入会话…' }}
+        {{ session ? (session.chatCloseReason || '沟通已关闭') : '正在进入会话…' }}
       </van-button>
       <template v-else>
         <van-button size="small" round plain icon="plus" @click="pickImage">图片</van-button>
@@ -138,16 +156,28 @@ let timer: number | null = null;
 let lastId = 0;
 let inFlight = false;
 
+const quickReplies = [
+  '已到店取餐，马上出发',
+  '正在配送中，请耐心等待',
+  '已到达楼下，请查收',
+  '电话未接通，已放门口',
+];
+
 const memberText = computed(() => {
   if (!session.value) return '加载中…';
-  const parts = ['顾客'];
+  const parts = [session.value.customerName || '顾客'];
   if (session.value.merchantName) parts.push(session.value.merchantName);
   parts.push('你');
   return parts.join(' · ');
 });
 
 function roleLabel(role: string) {
-  return role === 'USER' ? '顾客' : role === 'MERCHANT' ? '商家' : '骑手';
+  return role === 'USER' ? (session.value?.customerName || '顾客') : role === 'MERCHANT' ? '商家' : role === 'SYSTEM' ? '系统' : '骑手';
+}
+
+function sendQuick(q: string) {
+  text.value = q;
+  send();
 }
 
 /** 头像首字：自己发显示「我」，与气泡上方的身份标签保持同一套文案 */
@@ -417,6 +447,36 @@ onUnmounted(() => {
 }
 .msg-row.mine .time {
   text-align: right;
+}
+
+.quick-bar {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 6px 12px;
+  background: var(--rider-bg-card);
+  border-top: 0.5px solid var(--rider-hairline);
+  scrollbar-width: none;
+}
+.quick-bar::-webkit-scrollbar {
+  display: none;
+}
+.quick-pill {
+  flex-shrink: 0;
+  border: 0.5px solid var(--rider-border);
+  background: var(--rider-bg-page);
+  color: var(--rider-text-2);
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.quick-pill:active {
+  background: var(--rider-primary-50);
+  color: var(--rider-primary-dark);
+}
+.bubble--card {
+  padding: 4px;
 }
 
 .bar {

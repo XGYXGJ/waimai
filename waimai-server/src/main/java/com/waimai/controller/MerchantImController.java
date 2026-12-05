@@ -25,6 +25,12 @@ public class MerchantImController {
         return R.ok(imService.merchantSessions(UserContext.userId()));
     }
 
+    @PostMapping("/sessions/read-all")
+    public R<Void> markAllRead() {
+        imService.markAllMerchantRead(UserContext.userId());
+        return R.ok();
+    }
+
     @GetMapping("/session/{id}/messages")
     public R<Map<String, Object>> messages(@PathVariable Long id,
                                            @RequestParam(required = false) Long sinceId) {

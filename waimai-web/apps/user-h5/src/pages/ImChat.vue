@@ -8,81 +8,103 @@
       <span class="ptext">{{ partyText }}</span>
     </div>
 
-    <!-- 送达后 30 分钟窗口：到点后禁言（服务端也会拦，这里只是提前告知） -->
+    <!-- 送达后 15 天窗口：关闭时展示服务端精准原因（历史记录永久可查看） -->
     <van-notice-bar
       v-if="session && session.chatOpen === false"
       left-icon="warning-o"
       color="#ed6a0c"
       background="#fffbe8"
-      text="沟通已关闭：订单送达后 30 分钟内可反馈问题，超时请联系客服"
+      :text="session.chatCloseReason || '沟通已关闭：订单送达后 15 天内可反馈问题，超时请联系客服'"
     />
 
-    <!-- 消息流：自己发的品牌色气泡，对方用页面底色气泡 -->
+    <!-- 消息流：修复原 v-else-if 吞掉商家/骑手消息与系统订单卡片的缺陷 -->
     <div class="im-body" ref="bodyRef">
-      <div v-for="m in messages" :key="m.id" :class="['msg', m.senderRole === 'USER' ? 'mine' : 'other']">
-        <!-- 系统提示 -->
-        <div v-if="m.senderRole === 'SYSTEM' && m.msgType !== 'ORDER'" class="sys-tip">
+      <div
+        v-for="m in messages"
+        :key="m.id"
+        :class="[
+          'msg',
+          m.senderRole === 'USER'
+            ? 'mine'
+            : m.senderRole === 'SYSTEM' && m.msgType !== 'ORDER' && m.msgType !== 'TICKET'
+              ? 'sys'
+              : 'other',
+        ]"
+      >
+        <!-- 纯系统提示 -->
+        <div
+          v-if="m.senderRole === 'SYSTEM' && m.msgType !== 'ORDER' && m.msgType !== 'TICKET'"
+          class="sys-tip"
+        >
           <van-icon name="volume-o" size="12" />
-          <span v-if="m.msgType === 'TICKET'">工单动态</span>
-          <span v-else>{{ m.content }}</span>
+          <span>{{ m.content }}</span>
         </div>
 
-        <!-- 对方身份标签：商家 / 骑手 -->
-        <div v-else-if="m.senderRole !== 'USER'" class="who">{{ roleLabel(m.senderRole) }}</div>
+        <!-- 常规消息列（含发送方身份标签 + 消息主体 + 时间） -->
+        <div v-else class="msg-col">
+          <div v-if="m.senderRole !== 'USER'" class="who">
+            <span class="who-badge" :class="m.senderRole.toLowerCase()">{{ roleLabel(m.senderRole) }}</span>
+            <span class="msg-time" v-if="m.createdAt">{{ m.createdAt }}</span>
+          </div>
 
-        <!-- 订单卡片 -->
-        <div v-else-if="m.msgType === 'ORDER'" class="order-card" @click="goOrder(m.payload?.orderId)">
-          <div class="oc-head">
-            <span class="oc-shop">
-              <van-icon name="shop-o" size="14" />
-              <span class="oc-shop-name">{{ m.payload?.merchantName || '商家' }}</span>
-            </span>
-            <span class="oc-status">{{ orderStatusText(m.payload?.status) }}</span>
+          <!-- 订单卡片 -->
+          <div v-if="m.msgType === 'ORDER'" class="order-card" @click="goOrder(m.payload?.orderId)">
+            <div class="oc-head">
+              <span class="oc-shop">
+                <van-icon name="shop-o" size="14" />
+                <span class="oc-shop-name">{{ m.payload?.merchantName || '商家' }}</span>
+              </span>
+              <span class="oc-status">{{ orderStatusText(m.payload?.status) }}</span>
+            </div>
+            <div class="oc-item" v-for="(it, i) in m.payload?.items || []" :key="i">
+              <span class="oc-name">{{ it.dishName }}</span>
+              <span class="oc-qty">x{{ it.quantity }}</span>
+            </div>
+            <div class="oc-foot">
+              <span class="oc-no">单号 {{ m.payload?.orderNo }}</span>
+              <span class="oc-amount">¥{{ m.payload?.payAmount }}</span>
+            </div>
           </div>
-          <div class="oc-item" v-for="(it, i) in m.payload?.items || []" :key="i">
-            <span class="oc-name">{{ it.dishName }}</span>
-            <span class="oc-qty">x{{ it.quantity }}</span>
-          </div>
-          <div class="oc-foot">
-            <span class="oc-no">单号 {{ m.payload?.orderNo }}</span>
-            <span class="oc-amount">¥{{ m.payload?.payAmount }}</span>
-          </div>
-        </div>
 
-        <!-- 工单卡片 -->
-        <div v-else-if="m.msgType === 'TICKET'" class="ticket-card">
-          <div class="tc-head">
-            <span class="tc-type">
-              <van-icon name="records" size="14" />
-              <span class="tc-type-text">{{ m.payload?.typeText || '工单' }}</span>
-            </span>
-            <span class="tc-amount">¥{{ m.payload?.amount ?? 0 }}</span>
-            <van-tag :type="ticketTagType(m.payload?.status)" size="medium">
-              {{ m.payload?.statusText || '' }}
-            </van-tag>
+          <!-- 工单卡片 -->
+          <div v-else-if="m.msgType === 'TICKET'" class="ticket-card">
+            <div class="tc-head">
+              <span class="tc-type">
+                <van-icon name="records" size="14" />
+                <span class="tc-type-text">{{ m.payload?.typeText || '工单' }}</span>
+              </span>
+              <span class="tc-amount">¥{{ m.payload?.amount ?? 0 }}</span>
+              <van-tag :type="ticketTagType(m.payload?.status)" size="medium">
+                {{ m.payload?.statusText || '' }}
+              </van-tag>
+            </div>
+            <div class="tc-reason">{{ m.payload?.reason }}</div>
+            <div class="tc-images" v-if="(m.payload?.images || []).length">
+              <van-image
+                v-for="(img, i) in m.payload.images"
+                :key="i" :src="img" width="64" height="64" fit="cover" radius="4"
+                @click="preview(m.payload.images, i)" />
+            </div>
+            <div class="tc-reply" v-if="m.payload?.merchantReply">
+              商家回复：{{ m.payload.merchantReply }}
+            </div>
           </div>
-          <div class="tc-reason">{{ m.payload?.reason }}</div>
-          <div class="tc-images" v-if="(m.payload?.images || []).length">
+
+          <!-- 图片 -->
+          <div v-else-if="m.msgType === 'IMAGE'" class="img-wrap">
             <van-image
-              v-for="(img, i) in m.payload.images"
-              :key="i" :src="img" width="64" height="64" fit="cover" radius="4"
+              v-for="(img, i) in m.payload?.images || []"
+              :key="i" :src="img" width="120" height="120" fit="cover" radius="8"
               @click="preview(m.payload.images, i)" />
           </div>
-          <div class="tc-reply" v-if="m.payload?.merchantReply">
-            商家回复：{{ m.payload.merchantReply }}
+
+          <!-- 文本 -->
+          <div v-else class="bubble">{{ m.content }}</div>
+
+          <div v-if="m.senderRole === 'USER' && m.createdAt" class="msg-time msg-time--mine">
+            {{ m.createdAt }}
           </div>
         </div>
-
-        <!-- 图片 -->
-        <div v-else-if="m.msgType === 'IMAGE'" class="img-wrap">
-          <van-image
-            v-for="(img, i) in m.payload?.images || []"
-            :key="i" :src="img" width="120" height="120" fit="cover" radius="6"
-            @click="preview(m.payload.images, i)" />
-        </div>
-
-        <!-- 文本 -->
-        <div v-else class="bubble">{{ m.content }}</div>
       </div>
     </div>
 
@@ -97,9 +119,10 @@
         <van-icon name="plus" size="18" />
       </button>
     </div>
-    <!-- 送达 30 分钟后：只读 -->
-    <div v-else class="im-input im-input--closed">
-      <span>沟通已关闭，如需帮助请联系客服</span>
+    <!-- 会话关闭态：聊天记录仍可查看，并提供一键转 AI 客服 -->
+    <div v-else-if="session" class="im-input im-input--closed">
+      <span class="closed-text">{{ session.chatCloseReason || '沟通已关闭，历史记录已为您永久保存' }}</span>
+      <van-button size="small" round plain type="primary" @click="router.push('/chat')">联系 AI 客服</van-button>
     </div>
 
     <!-- 隐藏的上传控件 -->
@@ -179,7 +202,7 @@ const ticketTagType = (s?: string) =>
   s === 'APPROVED' ? 'success' : s === 'REJECTED' || s === 'CLOSED' ? 'danger' : 'primary';
 
 function roleLabel(role: string) {
-  return role === 'MERCHANT' ? '商家' : role === 'RIDER' ? '骑手' : role;
+  return role === 'MERCHANT' ? '商家' : role === 'RIDER' ? '骑手' : role === 'SYSTEM' ? '系统' : role;
 }
 
 /** 本单频道里的三方 */
@@ -373,15 +396,67 @@ onUnmounted(() => {
 
 /* 对方身份标签：让用户分得清这条是商家还是骑手回的 */
 .who {
-  margin-bottom: 3px;
-  font-size: var(--wm-font-sm);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 11px;
   color: var(--wm-text-3);
 }
 
-.im-input--closed {
-  justify-content: center;
+.who-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--wm-primary-50);
+  color: var(--wm-primary);
+  font-weight: 500;
+}
+
+.who-badge.rider {
+  background: var(--wm-mint-bg);
+  color: var(--wm-mint-text);
+}
+
+.who-badge.system {
+  background: var(--wm-bg-fill);
   color: var(--wm-text-3);
-  font-size: var(--wm-font-md);
+}
+
+.msg-col {
+  display: flex;
+  flex-direction: column;
+  max-width: 82%;
+  min-width: 0;
+}
+
+.msg.mine .msg-col {
+  align-items: flex-end;
+}
+
+.msg.other .msg-col {
+  align-items: flex-start;
+}
+
+.msg-time {
+  font-size: 10.5px;
+  color: var(--wm-text-4);
+  font-variant-numeric: tabular-nums;
+}
+
+.msg-time--mine {
+  margin-top: 3px;
+}
+
+.im-input--closed {
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--wm-text-3);
+  font-size: 12.5px;
+}
+
+.closed-text {
+  flex: 1;
+  min-width: 0;
 }
 
 .chat-hint {
@@ -424,22 +499,25 @@ onUnmounted(() => {
 
 /* ---------------- 气泡 ---------------- */
 .bubble {
-  max-width: 72%;
-  padding: var(--wm-space-3) var(--wm-space-4);
-  border-radius: var(--wm-radius-lg);
+  max-width: 100%;
+  padding: 10px 14px;
+  border-radius: 16px;
   font-size: var(--wm-font-md);
-  line-height: var(--wm-leading-normal);
-  word-break: break-all;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 .msg.mine .bubble {
   background: var(--wm-primary);
   color: #fff;
-  border-bottom-right-radius: var(--wm-radius-sm);
+  border-bottom-right-radius: 6px;
 }
 .msg.other .bubble {
-  background: var(--wm-bg-page);
-  color: var(--wm-text-2);
-  border-bottom-left-radius: var(--wm-radius-sm);
+  background: var(--wm-bg-card);
+  color: var(--wm-text-1);
+  border: 0.5px solid var(--wm-border);
+  box-shadow: var(--wm-shadow-1);
+  border-bottom-left-radius: 6px;
 }
 
 .img-wrap {
@@ -450,9 +528,11 @@ onUnmounted(() => {
 
 /* ---------------- 订单卡片 ---------------- */
 .order-card {
-  width: 78%;
+  width: 268px;
+  max-width: 100%;
   padding: var(--wm-space-4);
   background: var(--wm-bg-card);
+  border: 0.5px solid var(--wm-border);
   border-radius: var(--wm-radius-lg);
   box-shadow: var(--wm-shadow-1);
   font-size: var(--wm-font-sm);
@@ -521,9 +601,11 @@ onUnmounted(() => {
 
 /* ---------------- 工单卡片 ---------------- */
 .ticket-card {
-  width: 82%;
+  width: 276px;
+  max-width: 100%;
   padding: var(--wm-space-4);
   background: var(--wm-bg-card);
+  border: 0.5px solid var(--wm-border);
   border-radius: var(--wm-radius-lg);
   box-shadow: var(--wm-shadow-1);
   font-size: var(--wm-font-sm);

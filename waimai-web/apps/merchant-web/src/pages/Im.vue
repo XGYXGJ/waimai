@@ -2,102 +2,232 @@
   <div class="im-wrap">
     <el-tabs v-model="tab">
       <!-- ========== 顾客会话 ========== -->
-      <el-tab-pane label="顾客会话" name="chat">
+      <el-tab-pane name="chat">
+        <template #label>
+          顾客会话<el-badge v-if="totalUnread" :value="totalUnread" class="tab-badge" />
+        </template>
+
         <div class="chat-layout">
-          <!-- 左：会话列表 -->
+          <!-- 左：会话列表（支持搜索、状态筛选、一键已读） -->
           <div class="session-list">
-            <div class="sl-head">共 {{ sessions.length }} 个会话</div>
-            <div
-              v-for="s in sessions" :key="s.id"
-              :class="['sl-item', currentId === s.id ? 'active' : '']"
-              @click="select(s)"
-            >
-              <div class="sl-line">
-                <span class="sl-name">订单 {{ s.orderNo || s.orderId }}</span>
-                <el-badge :value="s.unread" :hidden="!s.unread" />
+            <div class="sl-toolbar">
+              <div class="sl-head-row">
+                <span class="sl-title">消息列表（{{ filteredSessions.length }}）</span>
+                <el-button
+                  v-if="totalUnread > 0"
+                  size="small"
+                  link
+                  type="primary"
+                  @click="markAllRead"
+                >
+                  全部已读
+                </el-button>
               </div>
-              <div class="sl-msg">{{ s.lastMsg || '暂无消息' }}</div>
-              <div class="sl-time">{{ s.lastMsgAt }}</div>
+              <el-input
+                v-model="keyword"
+                size="small"
+                clearable
+                placeholder="搜顾客 / 订单号 / 骑手 / 内容"
+                class="sl-search"
+              />
+              <div class="sl-filters">
+                <button
+                  v-for="f in filterOptions"
+                  :key="f.value"
+                  type="button"
+                  :class="['filter-pill', sessionFilter === f.value ? 'active' : '']"
+                  @click="sessionFilter = f.value"
+                >
+                  {{ f.label }}
+                  <span v-if="f.count > 0" class="fp-num">{{ f.count }}</span>
+                </button>
+              </div>
             </div>
-            <el-empty v-if="!sessions.length" description="暂无顾客会话" :image-size="60" />
+
+            <div class="sl-scroll">
+              <div
+                v-for="s in filteredSessions"
+                :key="s.id"
+                :class="['sl-item', currentId === s.id ? 'active' : '', s.chatOpen === false ? 'closed' : '']"
+                @click="select(s)"
+              >
+                <div class="sl-avatar" :class="{ muted: s.chatOpen === false }">
+                  {{ (s.customerName || '顾').slice(0, 1) }}
+                </div>
+                <div class="sl-main">
+                  <div class="sl-line">
+                    <span class="sl-name">{{ s.customerName || `顾客 #${s.userId}` }}</span>
+                    <span class="sl-time">{{ formatShortTime(s.lastMsgAt) }}</span>
+                  </div>
+                  <div class="sl-tags">
+                    <span class="sl-tag">{{ orderStatusText(s.orderStatus) || '订单' }}</span>
+                    <span v-if="s.riderName" class="sl-tag sl-tag--rider">骑手 {{ s.riderName }}</span>
+                    <span v-if="s.chatOpen === false" class="sl-tag sl-tag--closed">已结束</span>
+                  </div>
+                  <div class="sl-bottom">
+                    <span class="sl-msg">{{ s.lastMsg || `订单 ${s.orderNo || s.orderId}` }}</span>
+                    <el-badge :value="s.unread" :hidden="!s.unread" class="sl-badge" />
+                  </div>
+                </div>
+              </div>
+              <el-empty v-if="!filteredSessions.length" description="暂无符合条件的会话" :image-size="60" />
+            </div>
           </div>
 
           <!-- 右：聊天区 -->
           <div class="chat-box">
             <template v-if="currentId">
               <div class="cb-head">
-                订单 {{ current?.orderNo || current?.orderId }}
-                <el-tag size="small" type="info">顾客 #{{ current?.userId }}</el-tag>
-                <el-tag size="small" :type="current?.status === 'CLOSED' ? 'danger' : 'success'">
-                  {{ current?.status === 'CLOSED' ? '已关闭' : '进行中' }}
-                </el-tag>
+                <div class="cb-head-left">
+                  <span class="cb-customer">{{ currentSession?.customerName || `顾客 #${currentSession?.userId}` }}</span>
+                  <el-tag size="small" type="info">单号 {{ currentSession?.orderNo || currentSession?.orderId }}</el-tag>
+                  <el-tag v-if="currentSession?.orderStatus" size="small" effect="plain">
+                    {{ orderStatusText(currentSession.orderStatus) }}
+                  </el-tag>
+                  <el-tag v-if="currentSession?.riderName" size="small" type="warning" effect="plain">
+                    骑手 {{ currentSession.riderName }}
+                  </el-tag>
+                </div>
+                <div class="cb-head-right">
+                  <span v-if="currentSession?.payAmount != null" class="cb-amount price-num">
+                    ¥{{ Number(currentSession.payAmount).toFixed(2) }}
+                  </span>
+                  <el-tag
+                    size="small"
+                    :type="currentSession?.chatOpen === false ? 'info' : 'success'"
+                  >
+                    {{
+                      currentSession?.chatOpen === false
+                        ? '已结束（只读）'
+                        : currentSession?.chatDeadline
+                          ? `可沟通至 ${currentSession.chatDeadline.slice(5, 16)}`
+                          : '沟通进行中'
+                    }}
+                  </el-tag>
+                </div>
               </div>
 
+              <!-- 会话关闭态精准原因提醒 -->
+              <el-alert
+                v-if="currentSession?.chatOpen === false"
+                type="warning"
+                :closable="false"
+                show-icon
+                class="cb-closed-alert"
+                :title="currentSession?.chatCloseReason || '沟通已关闭（送达超过 15 天或订单已结束），历史聊天记录永久保留'"
+              />
+
               <div class="cb-body" ref="bodyRef">
-                <div v-for="m in messages" :key="m.id" :class="['msg', m.senderRole === 'MERCHANT' ? 'mine' : 'other']">
-                  <!-- 订单卡片 -->
-                  <div v-if="m.msgType === 'ORDER'" class="order-card">
-                    <div class="oc-head">
-                      <b>订单信息</b>
-                      <span>{{ orderStatusText(m.payload?.status) }}</span>
-                    </div>
-                    <div v-for="(it, i) in m.payload?.items || []" :key="i" class="oc-item">
-                      <span>{{ it.dishName }}</span><span>x{{ it.quantity }}</span>
-                    </div>
-                    <div class="oc-foot">
-                      <span>{{ m.payload?.orderNo }}</span>
-                      <b class="price-num">¥{{ m.payload?.payAmount }}</b>
-                    </div>
-                  </div>
-
-                  <!-- 工单卡片 -->
-                  <div v-else-if="m.msgType === 'TICKET'" class="ticket-card">
-                    <div class="tc-head">
-                      <el-tag size="small" type="warning">{{ m.payload?.typeText }}</el-tag>
-                      <b class="price-num">¥{{ m.payload?.amount ?? 0 }}</b>
-                      <el-tag size="small" :type="tagType(m.payload?.status)">{{ m.payload?.statusText }}</el-tag>
-                    </div>
-                    <div class="tc-reason">{{ m.payload?.reason }}</div>
-                    <div class="tc-images" v-if="(m.payload?.images || []).length">
-                      <el-image
-                        v-for="(img, i) in m.payload.images" :key="i" :src="img"
-                        :preview-src-list="m.payload.images" :initial-index="i"
-                        style="width: 64px; height: 64px; margin-right: 6px" fit="cover" />
-                    </div>
-                    <div class="tc-reply" v-if="m.payload?.merchantReply">处理意见：{{ m.payload.merchantReply }}</div>
-                    <div class="tc-actions" v-if="m.payload?.status === 'PENDING'">
-                      <el-button size="small" type="success" @click="openHandle(m.payload, 'APPROVED')">同意</el-button>
-                      <el-button size="small" type="danger" @click="openHandle(m.payload, 'REJECTED')">驳回</el-button>
-                      <el-button size="small" @click="openHandle(m.payload, 'PROCESSING')">标记处理中</el-button>
-                    </div>
-                  </div>
-
-                  <!-- 图片 -->
-                  <div v-else-if="m.msgType === 'IMAGE'" class="img-wrap">
-                    <el-image
-                      v-for="(img, i) in m.payload?.images || []" :key="i" :src="img"
-                      :preview-src-list="m.payload.images" :initial-index="i"
-                      style="width: 110px; height: 110px; margin-right: 6px" fit="cover" />
-                  </div>
-
-                  <!-- 文本 -->
-                  <div v-else class="bubble">
-                    <div class="bubble-role" v-if="m.senderRole === 'SYSTEM'">系统</div>
-                    <div class="bubble-role" v-else-if="m.senderRole === 'USER'">顾客</div>
-                    <div class="bubble-role rider" v-else-if="m.senderRole === 'RIDER'">骑手</div>
+                <div
+                  v-for="m in messages"
+                  :key="m.id"
+                  :class="[
+                    'msg',
+                    m.senderRole === 'MERCHANT'
+                      ? 'mine'
+                      : m.senderRole === 'SYSTEM' && m.msgType !== 'ORDER' && m.msgType !== 'TICKET'
+                        ? 'sys'
+                        : 'other',
+                  ]"
+                >
+                  <!-- 纯系统提示 -->
+                  <div
+                    v-if="m.senderRole === 'SYSTEM' && m.msgType !== 'ORDER' && m.msgType !== 'TICKET'"
+                    class="sys-pill"
+                  >
                     {{ m.content }}
+                  </div>
+
+                  <div v-else class="msg-col">
+                    <div class="msg-meta">
+                      <span
+                        class="role-chip"
+                        :class="m.senderRole.toLowerCase()"
+                      >
+                        {{
+                          m.senderRole === 'MERCHANT'
+                            ? '我（商家）'
+                            : m.senderRole === 'USER'
+                              ? (currentSession?.customerName || '顾客')
+                              : m.senderRole === 'RIDER'
+                                ? (currentSession?.riderName ? `骑手 ${currentSession.riderName}` : '骑手')
+                                : '系统'
+                        }}
+                      </span>
+                      <span v-if="m.createdAt" class="msg-time">{{ m.createdAt }}</span>
+                    </div>
+
+                    <!-- 订单卡片 -->
+                    <div v-if="m.msgType === 'ORDER'" class="order-card">
+                      <div class="oc-head">
+                        <b>订单信息</b>
+                        <span class="oc-st">{{ orderStatusText(m.payload?.status) }}</span>
+                      </div>
+                      <div v-for="(it, i) in m.payload?.items || []" :key="i" class="oc-item">
+                        <span>{{ it.dishName }}</span><span>x{{ it.quantity }}</span>
+                      </div>
+                      <div class="oc-foot">
+                        <span>{{ m.payload?.orderNo }}</span>
+                        <b class="price-num">¥{{ m.payload?.payAmount }}</b>
+                      </div>
+                    </div>
+
+                    <!-- 工单卡片 -->
+                    <div v-else-if="m.msgType === 'TICKET'" class="ticket-card">
+                      <div class="tc-head">
+                        <el-tag size="small" type="warning">{{ m.payload?.typeText }}</el-tag>
+                        <b class="price-num">¥{{ m.payload?.amount ?? 0 }}</b>
+                        <el-tag size="small" :type="tagType(m.payload?.status)">{{ m.payload?.statusText }}</el-tag>
+                      </div>
+                      <div class="tc-reason">{{ m.payload?.reason }}</div>
+                      <div class="tc-images" v-if="(m.payload?.images || []).length">
+                        <el-image
+                          v-for="(img, i) in m.payload.images" :key="i" :src="img"
+                          :preview-src-list="m.payload.images" :initial-index="i"
+                          style="width: 64px; height: 64px; margin-right: 6px; border-radius: 6px" fit="cover" />
+                      </div>
+                      <div class="tc-reply" v-if="m.payload?.merchantReply">处理意见：{{ m.payload.merchantReply }}</div>
+                      <div class="tc-actions" v-if="m.payload?.status === 'PENDING'">
+                        <el-button size="small" type="success" @click="openHandle(m.payload, 'APPROVED')">同意</el-button>
+                        <el-button size="small" type="danger" @click="openHandle(m.payload, 'REJECTED')">驳回</el-button>
+                        <el-button size="small" @click="openHandle(m.payload, 'PROCESSING')">标记处理中</el-button>
+                      </div>
+                    </div>
+
+                    <!-- 图片 -->
+                    <div v-else-if="m.msgType === 'IMAGE'" class="img-wrap">
+                      <el-image
+                        v-for="(img, i) in m.payload?.images || []" :key="i" :src="img"
+                        :preview-src-list="m.payload.images" :initial-index="i"
+                        style="width: 112px; height: 112px; margin-right: 6px; border-radius: 8px" fit="cover" />
+                    </div>
+
+                    <!-- 文本 -->
+                    <div v-else class="bubble">{{ m.content }}</div>
                   </div>
                 </div>
               </div>
 
-              <div class="cb-input">
-                <el-input v-model="text" placeholder="回复顾客/骑手..." @keyup.enter="sendText" />
+              <!-- 商家快捷回复短语 -->
+              <div class="quick-replies" v-if="currentSession?.chatOpen !== false">
+                <button
+                  v-for="q in quickReplies"
+                  :key="q"
+                  type="button"
+                  class="qr-chip"
+                  @click="sendQuick(q)"
+                >
+                  {{ q }}
+                </button>
+              </div>
+
+              <!-- 输入区（关闭态切换为只读栏） -->
+              <div class="cb-input" v-if="currentSession?.chatOpen !== false">
+                <el-input v-model="text" placeholder="回复顾客/骑手，按 Enter 发送..." @keyup.enter="sendText" />
                 <el-upload :show-file-list="false" :http-request="uploadImage" accept="image/*">
                   <el-button>图片</el-button>
                 </el-upload>
-                <!-- 把当前工单卡片再发一次，等于在频道里「答复工单」 -->
                 <el-button
-                  v-if="currentSession?.chatOpen !== false"
                   :disabled="!hasTicket"
                   title="把最近一张工单卡片发到频道里"
                   @click="sendTicketCard"
@@ -106,8 +236,12 @@
                 </el-button>
                 <el-button type="primary" @click="sendText" :loading="sending">发送</el-button>
               </div>
+              <div v-else class="cb-input cb-input--closed">
+                <span>{{ currentSession?.chatCloseReason || '沟通已关闭，历史记录已永久保存' }}</span>
+              </div>
+
               <div class="cb-hint">
-                本频道由顾客、商家、骑手共用；送达后 30 分钟内可沟通
+                本频道由顾客、商家、骑手共用；送达后 15 天内可沟通，聊天记录永久保存
               </div>
             </template>
             <el-empty v-else description="选择左侧会话开始沟通" />
@@ -183,7 +317,13 @@ import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import { ElMessage } from 'element-plus';
 import { WsClient } from '@waimai/shared';
 import {
-  apiImSessions, apiImMessages, apiImSend, apiImTickets, apiImHandleTicket, apiUpload,
+  apiImSessions,
+  apiImMarkAllRead,
+  apiImMessages,
+  apiImSend,
+  apiImTickets,
+  apiImHandleTicket,
+  apiUpload,
 } from '@/api';
 
 const tab = ref('chat');
@@ -196,8 +336,18 @@ const lastId = ref(0);
 const sending = ref(false);
 const bodyRef = ref<HTMLElement>();
 
-let msgInFlight = false;   // 消息请求锁，防 WS 与轮询重复拉取
-let loadToken = 0;         // 会话令牌，快速切换时丢弃过期响应
+const keyword = ref('');
+const sessionFilter = ref<'all' | 'active' | 'unread' | 'closed'>('all');
+
+const quickReplies = [
+  '已接单，正在加急制作中~',
+  '餐品已打包好，请骑手尽快取餐',
+  '非常抱歉给您带来不便，马上为您核实处理',
+  '感谢您的支持与理解，祝用餐愉快！',
+];
+
+let msgInFlight = false;
+let loadToken = 0;
 
 const tickets = ref<any[]>([]);
 const ticketStatus = ref('');
@@ -207,18 +357,47 @@ const handling = ref(false);
 const handleAction = ref('APPROVED');
 const handleTicketId = ref<number | null>(null);
 
-const pendingCount = computed(
-  () => tickets.value.filter((t) => t.status === 'PENDING').length
+const totalUnread = computed(() =>
+  sessions.value.reduce((sum, s) => sum + Number(s.unread || 0), 0),
 );
 
-/** 当前会话里是否已有工单（决定「答复工单」按钮可不可点） */
-const hasTicket = computed(() =>
-  messages.value.some((m) => m.msgType === 'TICKET')
+const filterOptions = computed(() => {
+  const active = sessions.value.filter((s) => s.chatOpen !== false).length;
+  const unread = sessions.value.filter((s) => Number(s.unread || 0) > 0).length;
+  const closed = sessions.value.filter((s) => s.chatOpen === false).length;
+  return [
+    { label: '全部', value: 'all' as const, count: sessions.value.length },
+    { label: '进行中', value: 'active' as const, count: active },
+    { label: '未读', value: 'unread' as const, count: unread },
+    { label: '已结束', value: 'closed' as const, count: closed },
+  ];
+});
+
+const filteredSessions = computed(() => {
+  const kw = keyword.value.trim().toLowerCase();
+  return sessions.value.filter((s) => {
+    if (sessionFilter.value === 'active' && s.chatOpen === false) return false;
+    if (sessionFilter.value === 'unread' && !Number(s.unread || 0)) return false;
+    if (sessionFilter.value === 'closed' && s.chatOpen !== false) return false;
+    if (!kw) return true;
+    const hay = [s.customerName, s.orderNo, String(s.orderId || ''), s.riderName, s.lastMsg]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return hay.includes(kw);
+  });
+});
+
+const pendingCount = computed(
+  () => tickets.value.filter((t) => t.status === 'PENDING').length,
 );
-/** 服务端返回的会话快照里带 chatOpen / 骑手信息 */
+
+const hasTicket = computed(() =>
+  messages.value.some((m) => m.msgType === 'TICKET'),
+);
 const currentSession = computed(() => current.value);
 const handleTitle = computed(() =>
-  ({ APPROVED: '同意工单', REJECTED: '驳回工单', PROCESSING: '标记处理中', CLOSED: '关闭工单' } as any)[handleAction.value]
+  ({ APPROVED: '同意工单', REJECTED: '驳回工单', PROCESSING: '标记处理中', CLOSED: '关闭工单' } as any)[handleAction.value],
 );
 
 const orderStatusMap: Record<string, string> = {
@@ -229,6 +408,23 @@ const orderStatusText = (s?: string) => orderStatusMap[s || ''] || s || '';
 const tagType = (s?: string) =>
   s === 'APPROVED' ? 'success' : s === 'REJECTED' || s === 'CLOSED' ? 'danger' : 'warning';
 
+function formatShortTime(raw?: string) {
+  if (!raw) return '';
+  const dt = new Date(raw.replace(' ', 'T'));
+  if (Number.isNaN(dt.getTime())) return raw.slice(5, 16);
+  const now = new Date();
+  if (
+    dt.getFullYear() === now.getFullYear() &&
+    dt.getMonth() === now.getMonth() &&
+    dt.getDate() === now.getDate()
+  ) {
+    return `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+  }
+  const diffDays = Math.floor((now.setHours(0, 0, 0, 0) - new Date(dt).setHours(0, 0, 0, 0)) / 86400000);
+  if (diffDays === 1) return '昨天';
+  return `${String(dt.getMonth() + 1).padStart(2, '0')}/${String(dt.getDate()).padStart(2, '0')}`;
+}
+
 async function scrollBottom() {
   await nextTick();
   if (bodyRef.value) bodyRef.value.scrollTop = bodyRef.value.scrollHeight;
@@ -237,20 +433,24 @@ async function scrollBottom() {
 async function loadSessions() {
   try {
     sessions.value = (await apiImSessions()) || [];
+    if (!currentId.value && sessions.value.length) {
+      select(sessions.value[0]);
+    }
   } catch (e: any) {
     ElMessage.error(e.message || '加载会话失败');
   }
 }
 
-/**
- * 拉取当前会话的消息。
- *
- * 两处必须防：
- * 1) 请求锁 —— WS 推送与 3 秒轮询、以及发完消息后的主动刷新可能重叠，
- *    两次都读到同一个 lastId 就会 push 同一批消息（气泡重复）。
- * 2) 会话令牌 —— 快速点 A→B 时，A 的响应可能后到并覆盖 B 的内容，
- *    且 lastId 被写成 A 的最大 id，导致 B 的历史消息从此永远拉不到。
- */
+async function markAllRead() {
+  try {
+    await apiImMarkAllRead();
+    sessions.value = sessions.value.map((s) => ({ ...s, unread: 0 }));
+    ElMessage.success('已全部标为已读');
+  } catch (e: any) {
+    ElMessage.error(e.message || '操作失败');
+  }
+}
+
 async function loadMessages(initial = false) {
   if (!currentId.value) return;
   if (msgInFlight) return;
@@ -259,7 +459,7 @@ async function loadMessages(initial = false) {
   msgInFlight = true;
   try {
     const data: any = await apiImMessages(requestedId, initial ? 0 : lastId.value);
-    if (token !== loadToken || currentId.value !== requestedId) return;   // 已切走，丢弃
+    if (token !== loadToken || currentId.value !== requestedId) return;
     current.value = data?.session || current.value;
     const records: any[] = data?.records || [];
     if (initial) {
@@ -292,9 +492,18 @@ async function select(s: any) {
   loadSessions();
 }
 
+function sendQuick(q: string) {
+  text.value = q;
+  sendText();
+}
+
 async function sendText() {
   const content = text.value.trim();
   if (!content || !currentId.value || sending.value) return;
+  if (currentSession.value?.chatOpen === false) {
+    ElMessage.warning(currentSession.value?.chatCloseReason || '沟通已关闭');
+    return;
+  }
   sending.value = true;
   text.value = '';
   try {
@@ -308,7 +517,6 @@ async function sendText() {
   }
 }
 
-/** 商家答复工单：把最近一张工单卡片发进频道，三方都能看到处理结果 */
 async function sendTicketCard() {
   if (!currentId.value) return;
   try {
@@ -321,7 +529,6 @@ async function sendTicketCard() {
   }
 }
 
-/** el-upload 自定义上传：先拿 URL，再作为图片消息发出 */
 async function uploadImage(opts: any) {
   try {
     const res: any = await apiUpload(opts.file);
@@ -380,7 +587,6 @@ let ws: WsClient | null = null;
 onMounted(async () => {
   await loadSessions();
   await loadTickets();
-  // 三方频道：WS 收到新消息信号就立刻增量拉取；3 秒轮询保留兜底
   ws = new WsClient();
   ws.connect();
   ws.on('IM_MESSAGE', () => {
@@ -404,189 +610,468 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
 }
-.bubble-role.rider {
-  color: #ff9500;
+
+.tab-badge {
+  margin-left: 6px;
 }
-.cb-hint {
-  padding: 6px 14px 10px;
-  font-size: 12px;
-  color: var(--app-text-tertiary);
-  background: var(--app-bg-surface);
-}
+
 .chat-layout {
   display: flex;
   gap: 14px;
   height: calc(100vh - 190px);
-  min-height: 440px;
+  min-height: 460px;
 }
+
+/* 左侧会话栏 */
 .session-list {
-  width: 276px;
+  width: 312px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
   background: var(--app-bg-surface);
   border: 1px solid var(--app-separator);
   border-radius: var(--app-radius-lg);
   box-shadow: var(--app-shadow-card);
-  overflow-y: auto;
-  padding: 10px;
+  overflow: hidden;
 }
-.sl-head {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--app-text-tertiary);
-  padding: 4px 8px 8px;
-}
-.sl-item {
-  padding: 10px 12px;
-  border-radius: 11px;
-  cursor: pointer;
-  margin-bottom: 4px;
-  transition: background-color 0.15s ease;
-}
-.sl-item:hover {
-  background: rgba(60, 60, 67, 0.05);
-}
-.sl-item.active {
-  background: var(--app-accent-soft);
-}
-.sl-line {
+
+.sl-toolbar {
+  padding: 12px 12px 8px;
+  border-bottom: 1px solid var(--app-separator);
   display: flex;
-  justify-content: space-between;
-  align-items: center;
+  flex-direction: column;
+  gap: 8px;
 }
-.sl-name {
+
+.sl-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sl-title {
   font-size: 13.5px;
   font-weight: 600;
   color: var(--app-text-primary);
 }
-.sl-item.active .sl-name {
-  color: var(--app-accent);
+
+.sl-filters {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
 }
-.sl-msg {
-  font-size: 12px;
+
+.filter-pill {
+  border: 1px solid var(--app-separator);
+  background: var(--app-bg-subtle);
   color: var(--app-text-secondary);
-  margin: 4px 0;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11.5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: all 0.14s ease;
+}
+
+.filter-pill.active {
+  background: var(--app-accent-soft, #fff1eb);
+  border-color: var(--app-accent, #ff6b2c);
+  color: var(--app-accent, #ff6b2c);
+  font-weight: 600;
+}
+
+.fp-num {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+
+.sl-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.sl-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 12px;
+  cursor: pointer;
+  margin-bottom: 4px;
+  transition: background-color 0.14s ease;
+}
+
+.sl-item:hover {
+  background: var(--app-bg-subtle);
+}
+
+.sl-item.active {
+  background: var(--app-accent-soft, #fff3ec);
+}
+
+.sl-item.closed {
+  opacity: 0.78;
+}
+
+.sl-avatar {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: linear-gradient(145deg, #ff8a4c, #ff5e2b);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+
+.sl-avatar.muted {
+  background: #c7c7cc;
+}
+
+.sl-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.sl-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.sl-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--app-text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .sl-time {
+  flex-shrink: 0;
   font-size: 11px;
   color: var(--app-text-tertiary);
+  font-variant-numeric: tabular-nums;
 }
+
+.sl-tags {
+  display: flex;
+  gap: 4px;
+  margin-top: 3px;
+  flex-wrap: wrap;
+}
+
+.sl-tag {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--app-bg-subtle);
+  color: var(--app-text-secondary);
+  font-size: 10.5px;
+}
+
+.sl-tag--rider {
+  background: #eef9f2;
+  color: #1b7f4c;
+}
+
+.sl-tag--closed {
+  background: #f2f2f7;
+  color: #8e8e93;
+}
+
+.sl-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.sl-msg {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--app-text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 右侧聊天框 */
 .chat-box {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
   background: var(--app-bg-surface);
   border: 1px solid var(--app-separator);
   border-radius: var(--app-radius-lg);
   box-shadow: var(--app-shadow-card);
-  display: flex;
-  flex-direction: column;
   overflow: hidden;
 }
+
 .cb-head {
   padding: 12px 16px;
   border-bottom: 1px solid var(--app-separator);
   display: flex;
-  gap: 8px;
   align-items: center;
-  font-weight: 600;
-  color: var(--app-text-primary);
-  background: var(--app-material-bg);
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
 }
+
+.cb-head-left,
+.cb-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cb-customer {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--app-text-primary);
+}
+
+.cb-amount {
+  font-size: 14px;
+  font-weight: 700;
+  color: #ff4d2e;
+}
+
+.cb-closed-alert {
+  border-radius: 0;
+}
+
 .cb-body {
   flex: 1;
   overflow-y: auto;
   padding: 16px;
-  background: var(--app-bg-subtle);
+  background: #f7f8fa;
 }
+
 .msg {
   display: flex;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
+
 .msg.mine {
   justify-content: flex-end;
 }
-.bubble {
-  max-width: 70%;
-  padding: 9px 14px;
-  border-radius: 16px 16px 16px 5px;
-  font-size: 14px;
-  line-height: 1.5;
-  word-break: break-all;
-  background: #fff;
-  color: var(--app-text-primary);
-  border: 1px solid var(--app-separator);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+
+.msg.other {
+  justify-content: flex-start;
 }
-.msg.mine .bubble {
-  background: var(--app-accent);
-  color: #fff;
-  border-color: transparent;
-  border-radius: 16px 16px 5px 16px;
+
+.msg.sys {
+  justify-content: center;
 }
-.bubble-role {
-  font-size: 11px;
-  opacity: 0.7;
-  margin-bottom: 2px;
+
+.sys-pill {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(60, 60, 67, 0.08);
+  color: var(--app-text-tertiary);
+  font-size: 12px;
 }
-.order-card,
-.ticket-card {
-  width: 76%;
-  background: #fff;
-  border: 1px solid var(--app-separator);
-  border-radius: 14px;
-  padding: 12px 14px;
-  font-size: 13px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
-}
-.oc-head,
-.tc-head {
+
+.msg-col {
   display: flex;
-  justify-content: space-between;
+  flex-direction: column;
+  max-width: 72%;
+  min-width: 0;
+}
+
+.msg.mine .msg-col {
+  align-items: flex-end;
+}
+
+.msg.other .msg-col {
+  align-items: flex-start;
+}
+
+.msg-meta {
+  display: flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
+
+.role-chip {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #eef2ff;
+  color: #3b5bdb;
+}
+
+.role-chip.merchant {
+  background: #fff1eb;
+  color: #d9480f;
+}
+
+.role-chip.rider {
+  background: #eef9f2;
+  color: #1b7f4c;
+}
+
+.role-chip.system {
+  background: #f2f2f7;
+  color: #8e8e93;
+}
+
+.msg-time {
+  font-size: 11px;
+  color: var(--app-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.bubble {
+  padding: 10px 14px;
+  border-radius: 14px;
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: #ffffff;
+  color: var(--app-text-primary);
+  border: 1px solid var(--app-separator);
+}
+
+.msg.mine .bubble {
+  background: #ff6b2c;
+  color: #fff;
+  border-color: transparent;
+}
+
+.order-card,
+.ticket-card {
+  width: 300px;
+  max-width: 100%;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid var(--app-separator);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  font-size: 13px;
+}
+
+.oc-head,
+.oc-item,
+.oc-foot,
+.tc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.oc-head {
+  margin-bottom: 8px;
+}
+
+.oc-st {
+  color: #ff6b2c;
+  font-weight: 600;
+}
+
 .oc-item {
-  display: flex;
-  justify-content: space-between;
   color: var(--app-text-secondary);
+  margin-bottom: 4px;
 }
+
 .oc-foot {
-  display: flex;
-  justify-content: space-between;
-  border-top: 1px solid var(--app-separator);
   margin-top: 8px;
   padding-top: 8px;
+  border-top: 1px solid var(--app-separator);
+  color: var(--app-text-tertiary);
 }
+
 .tc-reason {
-  color: var(--app-text-secondary);
-  margin-bottom: 6px;
-  line-height: 1.5;
-}
-.tc-images {
-  display: flex;
-}
-.tc-reply {
-  margin-top: 6px;
+  margin: 8px 0;
   color: var(--app-text-primary);
 }
-.tc-actions {
+
+.tc-reply {
   margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--app-separator);
+  color: var(--app-text-secondary);
+  font-size: 12px;
+}
+
+.tc-actions {
+  margin-top: 10px;
   display: flex;
   gap: 6px;
 }
-.price-num {
-  color: #ff3b30;
-  font-variant-numeric: tabular-nums;
+
+.img-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
+
+/* 快捷回复栏 */
+.quick-replies {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 8px 14px 4px;
+  background: var(--app-bg-surface);
+  border-top: 1px solid var(--app-separator);
+}
+
+.qr-chip {
+  border: 1px solid var(--app-separator);
+  background: var(--app-bg-subtle);
+  color: var(--app-text-secondary);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.qr-chip:hover {
+  border-color: #ff6b2c;
+  color: #ff6b2c;
+  background: #fff5f0;
+}
+
 .cb-input {
   display: flex;
+  align-items: center;
   gap: 8px;
-  padding: 12px 14px 6px;
-  border-top: 1px solid var(--app-separator);
+  padding: 10px 14px 6px;
   background: var(--app-bg-surface);
 }
-.tab-badge {
-  margin-left: 6px;
+
+.cb-input--closed {
+  justify-content: center;
+  padding: 12px 14px;
+  border-top: 1px solid var(--app-separator);
+  color: var(--app-text-tertiary);
+  font-size: 13px;
+}
+
+.cb-hint {
+  padding: 2px 14px 10px;
+  font-size: 12px;
+  color: var(--app-text-tertiary);
+  background: var(--app-bg-surface);
+}
+
+.price-num {
+  font-variant-numeric: tabular-nums;
 }
 </style>

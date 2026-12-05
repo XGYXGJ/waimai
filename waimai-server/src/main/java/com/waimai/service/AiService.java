@@ -256,6 +256,44 @@ public class AiService {
         return response;
     }
 
+    /** 读取当前用户的 AI 客服持久化聊天记录（按时间升序，用于页面刷新/重进恢复） */
+    public List<Map<String, Object>> chatHistory(Long userId, int limit) {
+        int safeLimit = Math.max(1, Math.min(limit, 200));
+        List<ChatSession> sessions = chatSessionMapper.selectList(
+                new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<ChatSession>()
+                        .eq("user_id", userId).orderByDesc("created_at").last("limit 1"));
+        if (sessions.isEmpty()) return List.of();
+        List<ChatMessage> msgs = chatMessageMapper.selectList(
+                new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<ChatMessage>()
+                        .eq("session_id", sessions.get(0).getId())
+                        .orderByDesc("id")
+                        .last("limit " + safeLimit));
+        List<Map<String, Object>> out = new ArrayList<>(msgs.size());
+        java.time.format.DateTimeFormatter fmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+        for (int i = msgs.size() - 1; i >= 0; i--) {
+            ChatMessage m = msgs.get(i);
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", m.getId());
+            item.put("role", m.getRole());
+            item.put("content", m.getContent());
+            item.put("createdAt", m.getCreatedAt() == null ? null : fmt.format(m.getCreatedAt()));
+            out.add(item);
+        }
+        return out;
+    }
+
+    /** 清空当前用户的 AI 客服聊天记录 */
+    public void clearChatHistory(Long userId) {
+        List<ChatSession> sessions = chatSessionMapper.selectList(
+                new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<ChatSession>()
+                        .eq("user_id", userId));
+        for (ChatSession s : sessions) {
+            chatMessageMapper.delete(
+                    new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<ChatMessage>()
+                            .eq("session_id", s.getId()));
+        }
+    }
+
     private List<Map<String, Object>> buildOpenAiTools() {
         List<Map<String, Object>> raw = toolRegistry.toOpenAIFunctions();
         if (raw == null || raw.isEmpty()) return List.of();

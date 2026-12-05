@@ -1,6 +1,15 @@
 <template>
   <div class="chat-page">
-    <van-nav-bar title="AI 智能客服" left-arrow @click-left="$router.back()" />
+    <van-nav-bar title="AI 智能客服" left-arrow @click-left="$router.back()">
+      <template #right>
+        <button
+          v-if="messages.length"
+          type="button"
+          class="nav-clear-btn"
+          @click="clearHistory"
+        >清空</button>
+      </template>
+    </van-nav-bar>
 
     <!-- 会话区：卡片化消息流 + 动态业务工具卡片 + 二次确认 -->
     <div class="chat-body" ref="chatBodyRef">
@@ -37,13 +46,19 @@
           </span>
 
           <div class="msg-stack">
-            <div class="bubble">{{ m.content }}</div>
+            <div v-if="m.role === 'user'" class="bubble user-bubble">{{ m.content }}</div>
+            <div v-else class="bubble assistant-bubble markdown-body" v-html="renderMarkdown(m.content)" />
 
-            <!-- 工具调用徽标（便于观察大模型决策轨迹） -->
+            <!-- 工具调用徽标（中文友好展示） -->
             <div class="tool-trace" v-if="m.toolCalls && m.toolCalls.length">
-              <span class="tool-pill" v-for="(tc, idx) in m.toolCalls" :key="idx">
+              <span
+                class="tool-pill"
+                :class="{ fail: !tc.success }"
+                v-for="(tc, idx) in m.toolCalls"
+                :key="idx"
+              >
                 <van-icon :name="tc.success ? 'passed' : 'warning-o'" size="11" />
-                {{ tc.toolName }}
+                {{ toolLabel(tc.toolName) }}
               </span>
             </div>
 
@@ -85,7 +100,10 @@
           <span class="bubble-avatar">
             <van-icon name="service-o" size="14" />
           </span>
-          <div class="bubble typing">小饿正在查询处理中...</div>
+          <div class="bubble assistant-bubble typing">
+            <span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span>小饿正在查询处理中</span>
+          </div>
         </div>
       </div>
 
@@ -116,16 +134,38 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref } from 'vue';
-import { showToast } from 'vant';
+import { nextTick, onMounted, ref } from 'vue';
+import { showConfirmDialog, showToast } from 'vant';
 import { getSavedLocation } from '@waimai/shared';
 import {
+  apiAiClearHistory,
+  apiAiHistory,
   apiAiToolExecute,
   apiChat,
   type AiCardData,
   type AiPendingConfirmation,
 } from '@/api';
 import CardRenderer from '@/components/CardRenderer.vue';
+import { renderMarkdown } from '@/utils/markdown';
+
+const TOOL_LABELS: Record<string, string> = {
+  list_my_orders: '已查询订单列表',
+  query_order: '已查询订单详情',
+  search_merchants: '已搜索附近商家',
+  get_menu: '已查看商家菜单',
+  track_rider: '已追踪骑手位置',
+  notify_rider: '已发送催单提醒',
+  list_addresses: '已查询收货地址',
+  update_address: '已更新收货地址',
+  query_payment: '已查询支付状态',
+  retry_payment: '已发起重新支付',
+  cancel_order: '取消订单',
+  apply_refund: '申请退款',
+};
+
+function toolLabel(name: string) {
+  return TOOL_LABELS[name] || name;
+}
 
 interface ConfirmationItem extends AiPendingConfirmation {
   loading?: boolean;
@@ -252,14 +292,52 @@ function cancelConfirmation(pc: ConfirmationItem) {
   pc.resolved = true;
   pc.resolvedText = '已取消该操作';
 }
+
+async function clearHistory() {
+  try {
+    await showConfirmDialog({
+      title: '清空聊天记录',
+      message: '确定清空与小饿 AI 客服的历史对话吗？',
+    });
+    await apiAiClearHistory();
+    messages.value = [];
+    showToast('已清空');
+  } catch {
+    // 取消不提示
+  }
+}
+
+onMounted(async () => {
+  try {
+    const history = await apiAiHistory(60);
+    if (Array.isArray(history) && history.length) {
+      messages.value = history.map((h) => ({
+        role: h.role === 'user' ? 'user' : 'assistant',
+        content: h.content || '',
+      }));
+      await scrollToBottom();
+    }
+  } catch {
+    // 静默忽略，首次无历史记录时保持空态
+  }
+});
 </script>
 
 <style scoped>
 .chat-page {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 50px);
+  height: 100vh;
   background: var(--wm-bg-page);
+}
+
+.nav-clear-btn {
+  border: none;
+  background: transparent;
+  color: var(--wm-text-3);
+  font-size: 13px;
+  cursor: pointer;
+  padding: 4px 6px;
 }
 
 .chat-body {
@@ -352,7 +430,7 @@ function cancelConfirmation(pc: ConfirmationItem) {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-width: 82%;
+  max-width: 86%;
   min-width: 0;
 }
 
@@ -365,58 +443,252 @@ function cancelConfirmation(pc: ConfirmationItem) {
 }
 
 .bubble-avatar {
-  flex: 0 0 26px;
-  width: 26px;
-  height: 26px;
-  margin-top: 4px;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  margin-top: 2px;
   display: grid;
   place-items: center;
   border-radius: var(--wm-radius-full);
   background: var(--wm-primary-50);
   color: var(--wm-primary);
+  box-shadow: 0 1px 3px rgba(255, 59, 48, 0.12);
 }
 
 .bubble {
-  padding: var(--wm-space-3) var(--wm-space-4);
-  border-radius: var(--wm-radius-lg);
-  font-size: var(--wm-font-md);
-  line-height: var(--wm-leading-normal);
+  padding: 11px 14px;
+  border-radius: 18px;
+  font-size: 14px;
+  line-height: 1.62;
   word-break: break-word;
 }
 
-.message.user .bubble {
+.user-bubble {
   background: var(--wm-primary);
   color: #fff;
-  border-bottom-right-radius: var(--wm-radius-sm);
+  white-space: pre-wrap;
+  border-bottom-right-radius: 6px;
+  box-shadow: var(--wm-shadow-primary);
 }
 
-.message.assistant .bubble {
+.assistant-bubble {
   background: var(--wm-bg-card);
   color: var(--wm-text-2);
-  border: 1px solid var(--wm-border);
-  border-bottom-left-radius: var(--wm-radius-sm);
+  border: 0.5px solid var(--wm-border);
+  border-bottom-left-radius: 6px;
+  box-shadow: var(--wm-shadow-1);
+}
+
+/* Markdown 富文本气泡排版 */
+.markdown-body :deep(.md-p) {
+  margin: 0;
+}
+
+.markdown-body :deep(.md-p + .md-p),
+.markdown-body :deep(.md-p + .md-ol),
+.markdown-body :deep(.md-p + .md-ul),
+.markdown-body :deep(.md-ol + .md-p),
+.markdown-body :deep(.md-ul + .md-p),
+.markdown-body :deep(.md-h + .md-p),
+.markdown-body :deep(.md-h + .md-ol),
+.markdown-body :deep(.md-h + .md-ul) {
+  margin-top: 8px;
+}
+
+.markdown-body :deep(.md-h) {
+  margin: 4px 0 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--wm-text-1);
+  line-height: 1.4;
+}
+
+.markdown-body :deep(strong) {
+  font-weight: 600;
+  color: var(--wm-text-1);
+}
+
+.markdown-body :deep(.md-price) {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--wm-primary-dark);
+}
+
+.markdown-body :deep(.md-ol) {
+  list-style: none;
+  margin: 0;
+  padding: 2px 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.markdown-body :deep(.md-li) {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 0;
+  border-bottom: 0.5px solid var(--wm-hairline);
+}
+
+.markdown-body :deep(.md-li:first-child) {
+  padding-top: 2px;
+}
+
+.markdown-body :deep(.md-li:last-child) {
+  padding-bottom: 2px;
+  border-bottom: none;
+}
+
+.markdown-body :deep(.md-li-num) {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--wm-primary-50);
+  color: var(--wm-primary);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.markdown-body :deep(.md-li-body) {
+  flex: 1;
+  min-width: 0;
+}
+
+.markdown-body :deep(.md-ul) {
+  list-style: none;
+  margin: 0;
+  padding: 2px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.markdown-body :deep(.md-li-bullet) {
+  position: relative;
+  padding-left: 14px;
+}
+
+.markdown-body :deep(.md-li-bullet::before) {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 9px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--wm-primary-light);
+}
+
+.markdown-body :deep(.md-code) {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--wm-bg-fill);
+  color: var(--wm-text-1);
+  font-size: 12.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.markdown-body :deep(.md-pre) {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--wm-bg-page);
+  overflow-x: auto;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.markdown-body :deep(.md-quote) {
+  margin: 6px 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--wm-primary-200);
+  background: var(--wm-primary-50);
+  border-radius: 0 8px 8px 0;
+  font-size: 13px;
+  color: var(--wm-text-2);
+}
+
+.markdown-body :deep(.md-hr) {
+  border: none;
+  border-top: 0.5px solid var(--wm-border);
+  margin: 8px 0;
+}
+
+.markdown-body :deep(.md-link) {
+  color: var(--wm-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .bubble.typing {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   color: var(--wm-text-3);
-  font-style: italic;
+  font-size: 13px;
+}
+
+.typing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.typing-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--wm-primary);
+  opacity: 0.35;
+  animation: dotPulse 1.2s infinite ease-in-out;
+}
+
+.typing-dots i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.typing-dots i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes dotPulse {
+  0%, 80%, 100% {
+    opacity: 0.3;
+    transform: scale(0.85);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
 }
 
 .tool-trace {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 5px;
 }
 
 .tool-pill {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: 999px;
-  background: var(--wm-primary-50);
-  color: var(--wm-primary);
+  background: var(--wm-mint-bg);
+  color: var(--wm-mint-text);
   font-size: 11px;
+  font-weight: 500;
+}
+
+.tool-pill.fail {
+  background: var(--wm-amber-bg);
+  color: var(--wm-amber-text);
 }
 
 .confirm-card {
@@ -459,10 +731,12 @@ function cancelConfirmation(pc: ConfirmationItem) {
   display: flex;
   align-items: center;
   gap: var(--wm-space-2);
-  padding: var(--wm-space-2) var(--wm-space-3);
-  padding-bottom: calc(var(--wm-space-2) + env(safe-area-inset-bottom));
-  background: var(--wm-bg-card);
-  border-top: 1px solid var(--wm-border);
+  padding: 10px var(--wm-space-3);
+  padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  background: var(--wm-material-bg);
+  backdrop-filter: var(--wm-material-blur);
+  -webkit-backdrop-filter: var(--wm-material-blur);
+  border-top: 0.5px solid var(--wm-border);
 }
 
 .chat-field {
