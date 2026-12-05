@@ -774,12 +774,39 @@ public class AdminService {
 
     /* ---------- 评价治理 ---------- */
 
-    public Map<String, Object> reviews(Long merchantId, int page, int size) {
+    public Map<String, Object> reviews(Long merchantId, String sentiment, String keyword, Integer rating, int page, int size) {
         QueryWrapper<Review> qw = new QueryWrapper<Review>()
-                .eq(merchantId != null, "merchant_id", merchantId)
-                .orderByDesc("created_at");
+                .eq(merchantId != null, "merchant_id", merchantId);
+
+        if (sentiment != null && !sentiment.isBlank()) {
+            qw.eq("sentiment", sentiment.trim().toUpperCase());
+        }
+        if (rating != null && rating >= 1 && rating <= 5) {
+            qw.eq("rating", rating);
+        }
+        if (keyword != null && !keyword.isBlank()) {
+            String kw = keyword.trim();
+            List<Long> matchedMerchantIds = merchantMapper.selectList(
+                    new QueryWrapper<Merchant>().like("shop_name", kw).select("id"))
+                    .stream().map(Merchant::getId).toList();
+            if (matchedMerchantIds.isEmpty()) {
+                qw.like("content", kw);
+            } else {
+                qw.and(w -> w.like("content", kw).or().in("merchant_id", matchedMerchantIds));
+            }
+        }
+        qw.orderByDesc("created_at");
+
         long total = reviewMapper.selectCount(qw);
-        List<Review> list = reviewMapper.selectList(qw.last("limit " + ((page - 1) * size) + "," + size));
+        int safePage = Math.max(1, page);
+        int safeSize = Math.max(1, Math.min(size, 100));
+        List<Review> list = reviewMapper.selectList(qw.last("limit " + ((safePage - 1) * safeSize) + "," + safeSize));
+
+        // 情感分布概览（便于管理端直观展示 AI 情感分析治理成果）
+        long allCnt = reviewMapper.selectCount(new QueryWrapper<Review>().eq(merchantId != null, "merchant_id", merchantId));
+        long negCnt = reviewMapper.selectCount(new QueryWrapper<Review>().eq(merchantId != null, "merchant_id", merchantId).eq("sentiment", "NEG"));
+        long neuCnt = reviewMapper.selectCount(new QueryWrapper<Review>().eq(merchantId != null, "merchant_id", merchantId).eq("sentiment", "NEU"));
+        long posCnt = reviewMapper.selectCount(new QueryWrapper<Review>().eq(merchantId != null, "merchant_id", merchantId).eq("sentiment", "POS"));
 
         // 关联查询店铺名
         Set<Long> mids = new HashSet<>();
@@ -804,7 +831,11 @@ public class AdminService {
             row.put("createdAt",    r.getCreatedAt());
             records.add(row);
         }
-        return Map.of("total", total, "records", records);
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("total", total);
+        res.put("records", records);
+        res.put("stats", Map.of("all", allCnt, "neg", negCnt, "neu", neuCnt, "pos", posCnt));
+        return res;
     }
 
     public void deleteReview(Long id) {

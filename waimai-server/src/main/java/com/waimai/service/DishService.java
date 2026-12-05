@@ -5,15 +5,21 @@ import com.waimai.common.exception.BizException;
 import com.waimai.dto.WebDTO;
 import com.waimai.entity.Dish;
 import com.waimai.entity.DishCategory;
+import com.waimai.entity.Merchant;
+import com.waimai.entity.OrderItem;
+import com.waimai.entity.Review;
+import com.waimai.entity.User;
 import com.waimai.mapper.DishCategoryMapper;
 import com.waimai.mapper.DishMapper;
+import com.waimai.mapper.MerchantMapper;
+import com.waimai.mapper.OrderItemMapper;
+import com.waimai.mapper.ReviewMapper;
+import com.waimai.mapper.UserMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 @Service
 @RequiredArgsConstructor
@@ -22,6 +28,10 @@ public class DishService {
     private final DishMapper dishMapper;
     private final DishCategoryMapper dishCategoryMapper;
     private final MerchantService merchantService;
+    private final MerchantMapper merchantMapper;
+    private final OrderItemMapper orderItemMapper;
+    private final ReviewMapper reviewMapper;
+    private final UserMapper userMapper;
     private final StringRedisTemplate redis;
 
     /* ---------- 菜品分类 ---------- */
@@ -79,6 +89,12 @@ public class DishService {
         if (req.getOriginalPrice() != null) d.setOriginalPrice(java.math.BigDecimal.valueOf(req.getOriginalPrice()));
         if (req.getUnit() != null) d.setUnit(req.getUnit());
         if (req.getTags() != null) d.setTags(req.getTags());
+        if (req.getIngredients() != null) d.setIngredients(req.getIngredients());
+        if (req.getPortion() != null) d.setPortion(req.getPortion());
+        if (req.getFlavor() != null) d.setFlavor(req.getFlavor());
+        if (req.getMerchantNote() != null) d.setMerchantNote(req.getMerchantNote());
+        if (req.getDetailImages() != null) d.setDetailImages(req.getDetailImages());
+        if (req.getComboItems() != null) d.setComboItems(req.getComboItems());
         if (req.getIsRecommend() != null) d.setIsRecommend(req.getIsRecommend());
         if (req.getStatus() != null) d.setStatus(req.getStatus());
         if (d.getId() == null) {
@@ -104,6 +120,95 @@ public class DishService {
         if (d == null || !d.getMerchantId().equals(merchantId)) throw new BizException("菜品不存在");
         d.setStatus(status);
         dishMapper.updateById(d);
+    }
+
+    /** 用户端商品详情页聚合数据：菜品富详情 + 所属商家摘要 + 关联商品评价 */
+    public Map<String, Object> dishDetail(Long dishId) {
+        Dish d = dishMapper.selectById(dishId);
+        if (d == null) throw new BizException("菜品不存在");
+        Merchant m = merchantMapper.selectById(d.getMerchantId());
+        if (m == null) throw new BizException("所属商家不存在");
+
+        // 1. 优先查包含该菜品的订单评价
+        List<Long> orderIds = orderItemMapper.selectList(
+                new QueryWrapper<OrderItem>().eq("dish_id", dishId).select("order_id").last("limit 200"))
+                .stream().map(OrderItem::getOrderId).filter(Objects::nonNull).distinct().toList();
+        List<Review> dishReviews = orderIds.isEmpty() ? List.of() : reviewMapper.selectList(
+                new QueryWrapper<Review>().in("order_id", orderIds).orderByDesc("created_at").last("limit 20"));
+
+        // 2. 全店评价统计 + 菜品评价不足时补同店精选评价
+        List<Review> allShopReviews = reviewMapper.selectList(
+                new QueryWrapper<Review>().eq("merchant_id", m.getId()).orderByDesc("created_at").last("limit 50"));
+
+        Set<Long> matchedReviewIds = new HashSet<>();
+        List<Review> merged = new ArrayList<>();
+        for (Review r : dishReviews) {
+            matchedReviewIds.add(r.getId());
+            merged.add(r);
+        }
+        if (merged.size() < 5) {
+            for (Review r : allShopReviews) {
+                if (matchedReviewIds.add(r.getId())) {
+                    merged.add(r);
+                    if (merged.size() >= 10) break;
+                }
+            }
+        }
+
+        Set<Long> uids = new HashSet<>();
+        for (Review r : merged) if (r.getUserId() != null) uids.add(r.getUserId());
+        Map<Long, User> userMap = new HashMap<>();
+        if (!uids.isEmpty()) {
+            userMapper.selectBatchIds(uids).forEach(u -> userMap.put(u.getId(), u));
+        }
+
+        List<Map<String, Object>> reviewVos = new ArrayList<>();
+        for (Review r : merged) {
+            User u = userMap.get(r.getUserId());
+            Map<String, Object> rv = new LinkedHashMap<>();
+            rv.put("id", r.getId());
+            rv.put("rating", r.getRating());
+            rv.put("content", r.getContent());
+            rv.put("images", r.getImages());
+            rv.put("reply", r.getReply());
+            rv.put("sentiment", r.getSentiment());
+            rv.put("createdAt", r.getCreatedAt());
+            rv.put("userName", u != null && u.getNickname() != null && !u.getNickname().isBlank() ? u.getNickname() : "匿名食客");
+            rv.put("userAvatar", u == null ? null : u.getAvatar());
+            rv.put("isDishReview", orderIds.contains(r.getOrderId()));
+            reviewVos.add(rv);
+        }
+
+        int shopTotal = allShopReviews.size();
+        double avgRating = shopTotal == 0 ? (m.getRating() == null ? 4.8 : m.getRating().doubleValue())
+                : Math.round(allShopReviews.stream().mapToInt(Review::getRating).average().orElse(5.0) * 10.0) / 10.0;
+        long goodCnt = allShopReviews.stream().filter(r -> r.getRating() != null && r.getRating() >= 4).count();
+        int goodRate = shopTotal == 0 ? 100 : (int) Math.round(goodCnt * 100.0 / shopTotal);
+
+        Map<String, Object> merchantSummary = new LinkedHashMap<>();
+        merchantSummary.put("id", m.getId());
+        merchantSummary.put("shopName", m.getShopName());
+        merchantSummary.put("logo", m.getLogo());
+        merchantSummary.put("rating", m.getRating());
+        merchantSummary.put("monthlySales", m.getMonthlySales());
+        merchantSummary.put("minOrderAmount", m.getMinOrderAmount());
+        merchantSummary.put("deliveryFee", m.getDeliveryFee());
+        merchantSummary.put("deliveryRadiusKm", m.getDeliveryRadiusKm());
+        merchantSummary.put("openStatus", m.getOpenStatus());
+        merchantSummary.put("notice", m.getNotice());
+
+        Map<String, Object> reviewSummary = new LinkedHashMap<>();
+        reviewSummary.put("total", shopTotal);
+        reviewSummary.put("dishReviewCount", dishReviews.size());
+        reviewSummary.put("avgRating", avgRating);
+        reviewSummary.put("goodRate", goodRate);
+        reviewSummary.put("records", reviewVos);
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("dish", d);
+        out.put("merchant", merchantSummary);
+        out.put("reviews", reviewSummary);
+        return out;
     }
 
     public Map<String, Object> searchDishes(String keyword) {

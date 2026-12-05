@@ -21,6 +21,7 @@ public class AdminController {
     private final com.waimai.service.BidHallService bidHallService;
     private final com.waimai.service.ShopTrafficService shopTrafficService;
     private final com.waimai.ai.engine.BehaviorStatsService behaviorStatsService;
+    private final com.waimai.storage.HybridStorageService hybridStorageService;
 
     /* ---------- 商户 ---------- */
 
@@ -119,9 +120,12 @@ public class AdminController {
 
     @GetMapping("/reviews")
     public R<Map<String, Object>> reviews(@RequestParam(required = false) Long merchantId,
+                                          @RequestParam(required = false) String sentiment,
+                                          @RequestParam(required = false) String keyword,
+                                          @RequestParam(required = false) Integer rating,
                                           @RequestParam(defaultValue = "1") int page,
                                           @RequestParam(defaultValue = "10") int size) {
-        return R.ok(adminService.reviews(merchantId, page, size));
+        return R.ok(adminService.reviews(merchantId, sentiment, keyword, rating, page, size));
     }
 
     @DeleteMapping("/reviews/{id}")
@@ -211,5 +215,19 @@ public class AdminController {
     public R<Map<String, Object>> trafficOverview(@RequestParam(defaultValue = "7") int days,
                                                   @RequestParam(required = false) Long merchantId) {
         return R.ok(shopTrafficService.adminOverview(merchantId, days));
+    }
+
+    /* ---------- 对象存储（OSS 优先 + 本地兜底） ---------- */
+
+    /** 查看当前激活的存储提供方、OSS 健康状态与本地兜底文件统计（不含密钥） */
+    @GetMapping("/storage/status")
+    public R<Map<String, Object>> storageStatus() {
+        return R.ok(hybridStorageService.status());
+    }
+
+    /** 将本地 uploads/ 目录中的素材副本一键增量同步到线上 OSS */
+    @PostMapping("/storage/sync-local")
+    public R<Map<String, Object>> syncLocalToOss(@RequestParam(defaultValue = "false") boolean overwrite) {
+        return R.ok(hybridStorageService.syncLocalAssetsToOss(overwrite));
     }
 }

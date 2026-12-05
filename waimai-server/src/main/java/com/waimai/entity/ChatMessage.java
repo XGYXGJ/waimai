@@ -19,5 +19,7 @@ public class ChatMessage {
 
     private String content;
 
+    private String cardsJson;
+
     private LocalDateTime createdAt;
 }

@@ -4,7 +4,7 @@
     <van-tabbar route v-if="showTabbar" class="apple-tabbar" :border="false" :style="{ zIndex: 100 }" safe-area-inset-bottom>
       <van-tabbar-item replace to="/" icon="orders-o">抢单大厅</van-tabbar-item>
       <van-tabbar-item replace to="/delivering" icon="logistics">进行中</van-tabbar-item>
-      <van-tabbar-item replace to="/messages" icon="chat-o">消息</van-tabbar-item>
+      <van-tabbar-item replace to="/messages" icon="chat-o" :badge="unreadBadge">消息</van-tabbar-item>
       <van-tabbar-item replace to="/history" icon="clock-o">历史</van-tabbar-item>
       <van-tabbar-item replace to="/me" icon="contact-o">我的</van-tabbar-item>
     </van-tabbar>
@@ -12,12 +12,71 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import { showToast } from 'vant';
+import { hasValidSession, WsClient } from '@waimai/shared';
+import { apiImSessions } from '@/api';
 
 const route = useRoute();
 /** 只有这几个是 tab 页；地图/沟通是二级页，隐藏 tabbar 由页面自己给出入口 */
 const showTabbar = computed(() => ['/', '/delivering', '/messages', '/history', '/me'].includes(route.path));
+
+const unreadCount = ref(0);
+const unreadBadge = computed(() => {
+  if (unreadCount.value <= 0) return undefined;
+  return unreadCount.value > 99 ? '99+' : unreadCount.value;
+});
+
+async function refreshUnread() {
+  if (!hasValidSession()) {
+    unreadCount.value = 0;
+    return;
+  }
+  try {
+    const list: any = await apiImSessions();
+    if (Array.isArray(list)) {
+      unreadCount.value = list.reduce((sum, s) => sum + Number(s.unread || 0), 0);
+    }
+  } catch {
+    /* 静默 */
+  }
+}
+
+let ws: WsClient | null = null;
+let timer: number | null = null;
+
+function ensureWs() {
+  if (!hasValidSession()) {
+    ws?.close();
+    ws = null;
+    unreadCount.value = 0;
+    return;
+  }
+  if (!ws) {
+    ws = new WsClient();
+    ws.connect();
+    ws.on('IM_MESSAGE', () => {
+      refreshUnread();
+      if (!route.path.startsWith('/chat') && route.path !== '/messages') {
+        showToast({ message: '收到新的顾客/商家消息', position: 'top' });
+      }
+    });
+  }
+  refreshUnread();
+}
+
+watch(() => route.fullPath, ensureWs, { immediate: true });
+
+onMounted(() => {
+  ensureWs();
+  timer = window.setInterval(refreshUnread, 15000);
+});
+
+onUnmounted(() => {
+  if (timer) clearInterval(timer);
+  ws?.close();
+});
 </script>
 
 <style scoped>

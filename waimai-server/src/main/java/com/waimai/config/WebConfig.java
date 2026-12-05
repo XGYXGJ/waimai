@@ -41,7 +41,7 @@ public class WebConfig implements WebMvcConfigurer {
                         // 认证（无需登录）
                         "/api/auth/login", "/api/auth/register", "/api/auth/refresh",
                         // 通用
-                        "/api/common/config/map", "/api/common/health",
+                        "/api/common/config/map", "/api/common/health", "/api/common/storage/public-config",
                         // AI 工具系统（AI 服务内部调用，不带用户 JWT，权限由 ToolExecutor 校验）
                         "/api/ai-tools/**");
         // 其余公开浏览接口（商家详情、推荐、评价等）通过 @PublicApi 注解标记，
@@ -59,7 +59,6 @@ public class WebConfig implements WebMvcConfigurer {
 
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
-        registry.addResourceHandler("/uploads/**")
-                .addResourceLocations("file:" + (uploadDir.endsWith("/") ? uploadDir : uploadDir + "/"));
+        // /uploads/** 现由 AssetController 统一接管（优先 302 跳转线上 OSS，失败或 ?fallback=local 时自动回退本地 uploads/）
     }
 }

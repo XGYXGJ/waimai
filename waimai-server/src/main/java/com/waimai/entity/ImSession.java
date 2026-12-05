@@ -26,7 +26,7 @@ public class ImSession {
     /** OPEN / CLOSED */
     private String status;
 
-    /** 会话失效时间：订单送达后 30 分钟；送达前为 null（表示随订单状态判断） */
+    /** 会话失效时间：订单送达后 15 天；送达前为 null（按订单状态与送达时间动态判断） */
     private java.time.LocalDateTime closeAt;
 
     private String lastMsg;

@@ -94,7 +94,7 @@
       >{{ q }}</button>
     </div>
 
-    <!-- 输入区：送达 30 分钟后置灰；会话还没拿到时同样置灰 ——
+    <!-- 输入区：送达 15 天后置灰；会话还没拿到时同样置灰 ——
          否则在 apiImOpen 返回前点发送会读 session.value.id 抛 TypeError，
          catch 里只会弹一句 "Cannot read properties of null" -->
     <div class="bar">

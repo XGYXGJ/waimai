@@ -17,6 +17,7 @@ export const apiUpdateProfile = (data: {
 export const apiHome = (lng?: number, lat?: number) => get('/merchant/home', { lng, lat });
 export const apiMerchantList = (params: any) => get('/merchant/list', params);
 export const apiMerchantDetail = (id: number) => get(`/merchant/${id}`);
+export const apiDishDetail = (dishId: number) => get(`/merchant/dish/${dishId}`);
 export const apiSearchDishes = (keyword: string) => get('/merchant/search-dishes', { keyword });
 
 // 推荐
@@ -128,6 +129,7 @@ export interface AiHistoryItem {
   id: number;
   role: 'user' | 'assistant';
   content: string;
+  cards?: AiCardData[];
   createdAt?: string;
 }
 

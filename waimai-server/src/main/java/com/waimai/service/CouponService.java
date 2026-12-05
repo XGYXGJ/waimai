@@ -42,21 +42,30 @@ public class CouponService {
         List<Map<String, Object>> records = new ArrayList<>();
         for (Coupon c : list) {
             Map<String, Object> m = toVo(c);
-            // 商家名
+            // 商家名与 Logo
             if (c.getMerchantId() != null && c.getMerchantId() != 0) {
                 var merchant = merchantMapper.selectById(c.getMerchantId());
                 m.put("merchantName", merchant == null ? "全平台" : merchant.getShopName());
+                m.put("merchantLogo", merchant == null ? null : merchant.getLogo());
             } else {
                 m.put("merchantName", "全平台");
+                m.put("merchantLogo", null);
             }
-            // 是否已抢完
-            boolean soldOut = c.getTotalCount() != null && c.getTotalCount() > 0
-                    && c.getReceivedCount() != null && c.getReceivedCount() >= c.getTotalCount();
+            // 是否已抢完与剩余库存
+            int totalCnt = c.getTotalCount() == null ? 0 : c.getTotalCount();
+            int receivedCnt = c.getReceivedCount() == null ? 0 : c.getReceivedCount();
+            boolean soldOut = totalCnt > 0 && receivedCnt >= totalCnt;
+            m.put("totalCount", totalCnt);
+            m.put("receivedCount", receivedCnt);
+            m.put("remainCount", totalCnt > 0 ? Math.max(0, totalCnt - receivedCnt) : -1);
             m.put("soldOut", soldOut);
-            // 本人已领数量 / 是否达限
+            // 本人已领数量 / 未使用数量 / 是否达限
             long mine = userCouponMapper.selectCount(new QueryWrapper<UserCoupon>()
                     .eq("user_id", userId).eq("coupon_id", c.getId()));
+            long mineUnused = userCouponMapper.selectCount(new QueryWrapper<UserCoupon>()
+                    .eq("user_id", userId).eq("coupon_id", c.getId()).eq("status", 0));
             m.put("receivedMine", mine);
+            m.put("myUnusedCount", mineUnused);
             m.put("reachLimit", c.getPerUserLimit() != null && mine >= c.getPerUserLimit());
             records.add(m);
         }

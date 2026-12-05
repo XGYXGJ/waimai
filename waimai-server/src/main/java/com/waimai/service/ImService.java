@@ -45,9 +45,8 @@ import org.springframework.stereotype.Service;
  *   <li>骑手：发文本 / 图片（只读工单，不参与资金处置）</li>
  * </ul>
  *
- * <p>会话有效期：从订单开始（商家接单）到<b>送达后 30 分钟</b>。
- * 送达前由订单状态决定是否可进入，送达后按 close_at 截止 —— 留 30 分钟是为了处理
- * 「餐洒了/少送了/骑手找不到门」这类必须立刻沟通的售后。
+ * <p>会话有效期：从订单支付（待接单/接单/配送中）到<b>送达后 15 天</b>，历史记录永久保存。
+ * 超过 15 天后会话进入只读态，仅禁止继续发言，聊天记录仍可随时回看。
  */
 @Slf4j
 @Service
@@ -156,7 +155,7 @@ public class ImService {
     /**
      * 发消息：side = USER / MERCHANT / RIDER。
      *
-     * <p>会话有效期之外直接拒绝 —— 「送达后 30 分钟」的约定必须由服务端兜住，
+     * <p>会话有效期之外直接拒绝 —— 「送达后 15 天」的约定必须由服务端兜住，
      * 只在前端隐藏入口的话，改一下前端就能继续发言。
      */
     public Map<String, Object> send(Long sessionId, String side, Long operatorId, WebDTO.ImSendReq req) {
@@ -527,7 +526,7 @@ public class ImService {
      *
      * <p>送达时间以订单快照为准，不用会话表里的 close_at，避免两处时间不一致。
      *
-     * <p>判定顺序很重要：先「订单是否已结束」→ 再「是否已开单/配送中」→ 最后 30 分钟窗口。
+     * <p>判定顺序很重要：先「订单是否已结束」→ 再「送达后 15 天窗口」→ 最后「已支付/配送中」。
      * 之前用 {@code acceptTime == null && 状态不在白名单} 判「未开单」，产生两种误判：
      * <ul>
      *   <li>DELIVERED 但 accept_time 为空的历史 / 导入数据被当成「商家还没接单」而拒掉；</li>

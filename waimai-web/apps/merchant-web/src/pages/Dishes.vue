@@ -1,34 +1,77 @@
 <template>
   <div>
     <el-card>
-      <div style="display: flex; justify-content: space-between; margin-bottom: 16px">
-        <div>
-          <el-select v-model="categoryId" placeholder="全部分类" clearable style="width: 200px" @change="load">
+      <div class="toolbar">
+        <div class="toolbar-left">
+          <el-select v-model="categoryId" placeholder="全部分类" clearable style="width: 180px" @change="load">
             <el-option v-for="c in categories" :key="c.id" :label="c.name" :value="c.id" />
           </el-select>
+          <el-input
+            v-model="keyword"
+            clearable
+            placeholder="搜索菜品名 / 用料 / 标签"
+            style="width: 220px"
+          />
         </div>
-        <div>
-          <el-button type="primary" @click="openCategory">新增分类</el-button>
-          <el-button type="primary" @click="openDish">新增菜品</el-button>
+        <div class="toolbar-right">
+          <el-button @click="openCategory">新增分类</el-button>
+          <el-button type="primary" @click="openDish()">新增菜品</el-button>
         </div>
       </div>
 
-      <el-table :data="dishes">
-        <el-table-column prop="name" label="菜品名" />
+      <el-table :data="filteredDishes" stripe>
+        <el-table-column label="菜品" min-width="220">
+          <template #default="{ row }">
+            <div class="dish-cell">
+              <el-image
+                v-if="row.image"
+                :src="row.image"
+                class="dish-thumb"
+                fit="cover"
+                :preview-src-list="[row.image]"
+                preview-teleported
+              />
+              <div v-else class="dish-thumb dish-thumb--empty">{{ (row.name || '菜').slice(0, 1) }}</div>
+              <div class="dish-cell-info">
+                <div class="dish-cell-name">
+                  <span>{{ row.name }}</span>
+                  <el-tag v-if="row.isRecommend === 1" size="small" type="danger" effect="plain">招牌</el-tag>
+                </div>
+                <div class="dish-cell-desc">{{ row.description || '暂无简介' }}</div>
+              </div>
+            </div>
+          </template>
+        </el-table-column>
+
         <el-table-column label="价格" width="140">
           <template #default="{ row }">
-            <span>{{ row.price }}</span>
-            <span v-if="row.originalPrice > row.price" style="color: #999; text-decoration: line-through; margin-left: 6px; font-size: 12px">{{ row.originalPrice }}</span>
+            <span class="price-num">¥{{ Number(row.price || 0).toFixed(2) }}</span>
+            <span v-if="row.originalPrice > row.price" class="origin-num">¥{{ row.originalPrice }}</span>
           </template>
         </el-table-column>
+
+        <el-table-column label="详情完善度" width="180">
+          <template #default="{ row }">
+            <div class="detail-badges">
+              <el-tag size="small" :type="row.ingredients ? 'success' : 'info'" effect="plain">用料</el-tag>
+              <el-tag size="small" :type="row.merchantNote ? 'success' : 'info'" effect="plain">注释</el-tag>
+              <el-tag size="small" :type="parseImages(row.detailImages).length ? 'success' : 'info'" effect="plain">
+                实拍({{ parseImages(row.detailImages).length }})
+              </el-tag>
+            </div>
+          </template>
+        </el-table-column>
+
         <el-table-column prop="stock" label="库存" width="80" />
         <el-table-column prop="monthlySales" label="月售" width="80" />
-        <el-table-column label="状态" width="100">
+        <el-table-column label="状态" width="86">
           <template #default="{ row }">
-            <el-tag :type="row.status === 1 ? 'success' : 'info'">{{ row.status === 1 ? '上架' : '下架' }}</el-tag>
+            <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small">
+              {{ row.status === 1 ? '上架' : '下架' }}
+            </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="160">
+        <el-table-column label="操作" width="150" fixed="right">
           <template #default="{ row }">
             <el-button size="small" @click="openDish(row)">编辑</el-button>
             <el-button size="small" :type="row.status === 1 ? 'danger' : 'success'" @click="toggleStatus(row)">
@@ -39,28 +82,116 @@
       </el-table>
     </el-card>
 
-    <el-dialog v-model="showDish" :title="editing?.id ? '编辑菜品' : '新增菜品'" width="500px">
-      <el-form label-width="80px">
-        <el-form-item label="分类">
-          <el-select v-model="form.categoryId" style="width: 100%">
+    <!-- 菜品新增/编辑宽抽屉（支持 OSS 主图/多图上传、用料、份量、口味、商家注释与套餐明细） -->
+    <el-drawer
+      v-model="showDish"
+      :title="editing?.id ? `编辑菜品 · ${editing.name}` : '新增菜品'"
+      size="580px"
+    >
+      <el-form label-width="92px" class="dish-form">
+        <div class="section-cap">基础信息</div>
+        <el-form-item label="所属分类">
+          <el-select v-model="form.categoryId" style="width: 100%" placeholder="请选择分类">
             <el-option v-for="c in categories" :key="c.id" :label="c.name" :value="c.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="名称"><el-input v-model="form.name" /></el-form-item>
-        <el-form-item label="描述"><el-input v-model="form.description" type="textarea" /></el-form-item>
-        <el-form-item label="现价"><el-input-number v-model="form.price" :min="0" :precision="2" /></el-form-item>
-        <el-form-item label="原价">
-          <el-input-number v-model="form.originalPrice" :min="0" :precision="2" placeholder="高于现价则显示折扣" />
-          <div class="form-tip">原价高于现价时，用户端会显示划线价与折扣</div>
+        <el-form-item label="菜品名称">
+          <el-input v-model="form.name" placeholder="如：招牌烧鹅饭" />
         </el-form-item>
-        <el-form-item label="库存"><el-input-number v-model="form.stock" :min="0" /></el-form-item>
-        <el-form-item label="标签"><el-input v-model="form.tags" placeholder="用逗号分隔，如：辣,量大" /></el-form-item>
+        <el-form-item label="菜品主图">
+          <div class="upload-row">
+            <el-image v-if="form.image" :src="form.image" class="preview-main" fit="cover" />
+            <el-upload :show-file-list="false" :http-request="uploadMainImage" accept="image/*">
+              <el-button size="small" :loading="uploadingMain">{{ form.image ? '更换主图' : '上传主图' }}</el-button>
+            </el-upload>
+            <el-button v-if="form.image" size="small" link type="danger" @click="form.image = ''">移除</el-button>
+          </div>
+          <div class="form-tip">图片自动双写至阿里云 OSS 与本地兜底目录</div>
+        </el-form-item>
+        <el-form-item label="一句话简介">
+          <el-input v-model="form.description" type="textarea" :rows="2" placeholder="展示在菜单列表与详情页顶部" />
+        </el-form-item>
+        <el-form-item label="现价 / 原价">
+          <div class="inline-pair">
+            <el-input-number v-model="form.price" :min="0" :precision="2" placeholder="现价" />
+            <el-input-number v-model="form.originalPrice" :min="0" :precision="2" placeholder="原价(选填)" />
+          </div>
+          <div class="form-tip">原价高于现价时，用户端自动展示划线价与折扣标签</div>
+        </el-form-item>
+        <el-form-item label="库存 / 招牌">
+          <div class="inline-pair">
+            <el-input-number v-model="form.stock" :min="0" />
+            <el-switch
+              v-model="form.isRecommend"
+              :active-value="1"
+              :inactive-value="0"
+              active-text="设为招牌菜"
+            />
+          </div>
+        </el-form-item>
+        <el-form-item label="菜品标签">
+          <el-input v-model="form.tags" placeholder="用逗号分隔，如：招牌,粤菜,不辣,下饭" />
+        </el-form-item>
+
+        <div class="section-cap">商品富详情（用户点击商品查看）</div>
+        <el-form-item label="主要用料">
+          <el-input
+            v-model="form.ingredients"
+            type="textarea"
+            :rows="2"
+            placeholder="如：精选清远黑棕鹅、增城丝苗米、秘制酸梅酱、时令青菜"
+          />
+        </el-form-item>
+        <el-form-item label="份量规格">
+          <el-input v-model="form.portion" placeholder="如：约 480g / 1 人份" />
+        </el-form-item>
+        <el-form-item label="口味说明">
+          <el-input v-model="form.flavor" placeholder="如：外酥里嫩 · 咸香微甜 · 不辣" />
+        </el-form-item>
+        <el-form-item label="商家注释">
+          <el-input
+            v-model="form.merchantNote"
+            type="textarea"
+            :rows="2"
+            placeholder="如：现烤现切，建议收到后 20 分钟内食用；如需单独装酱汁请下单备注"
+          />
+        </el-form-item>
+        <el-form-item label="实拍详情图">
+          <div class="detail-gallery">
+            <div class="dg-item" v-for="(img, idx) in detailImagesList" :key="idx">
+              <el-image :src="img" class="dg-img" fit="cover" :preview-src-list="detailImagesList" :initial-index="idx" />
+              <button type="button" class="dg-del" @click="removeDetailImage(idx)">×</button>
+            </div>
+            <el-upload
+              v-if="detailImagesList.length < 6"
+              :show-file-list="false"
+              :http-request="uploadDetailImage"
+              accept="image/*"
+            >
+              <div class="dg-add">+ 上传实拍</div>
+            </el-upload>
+          </div>
+          <div class="form-tip">最多 6 张，用户端商品详情页支持轮播和底部实拍大图查看</div>
+        </el-form-item>
+
+        <el-form-item label="套餐内容">
+          <div class="combo-editor">
+            <div class="ce-row" v-for="(item, idx) in comboList" :key="idx">
+              <el-input v-model="item.group" size="small" placeholder="分组(如 主菜)" style="width: 96px" />
+              <el-input v-model="item.name" size="small" placeholder="品名(如 烧鹅)" style="flex: 1" />
+              <el-input v-model="item.qty" size="small" placeholder="1份" style="width: 68px" />
+              <el-button size="small" link type="danger" @click="comboList.splice(idx, 1)">删</el-button>
+            </div>
+            <el-button size="small" plain @click="addComboRow">+ 添加套餐明细（可选）</el-button>
+          </div>
+        </el-form-item>
       </el-form>
+
       <template #footer>
         <el-button @click="showDish = false">取消</el-button>
-        <el-button type="primary" @click="saveDish">保存</el-button>
+        <el-button type="primary" :loading="saving" @click="saveDish">保存菜品</el-button>
       </template>
-    </el-dialog>
+    </el-drawer>
 
     <el-dialog v-model="showCategory" title="新增分类" width="400px">
       <el-form label-width="80px">
@@ -76,23 +207,128 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
-import { apiCategories, apiSaveCategory, apiDishes, apiSaveDish, apiDishStatus } from '@/api';
+import {
+  apiCategories,
+  apiSaveCategory,
+  apiDishes,
+  apiSaveDish,
+  apiDishStatus,
+  apiUpload,
+} from '@/api';
 
 const categories = ref<any[]>([]);
 const dishes = ref<any[]>([]);
 const categoryId = ref<number | undefined>();
+const keyword = ref('');
 const showDish = ref(false);
 const showCategory = ref(false);
 const editing = ref<any>(null);
 const form = ref<any>({});
+const detailImagesList = ref<string[]>([]);
+const comboList = ref<{ group: string; name: string; qty: string; desc?: string }[]>([]);
 const categoryForm = ref<any>({ name: '', sort: 0 });
+const saving = ref(false);
+const uploadingMain = ref(false);
+
+const filteredDishes = computed(() => {
+  const kw = keyword.value.trim().toLowerCase();
+  if (!kw) return dishes.value;
+  return dishes.value.filter((d) =>
+    [d.name, d.description, d.ingredients, d.tags]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+      .includes(kw),
+  );
+});
+
+function parseImages(raw: any): string[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw.filter(Boolean);
+  try {
+    const parsed = JSON.parse(String(raw));
+    if (Array.isArray(parsed)) return parsed.filter(Boolean);
+  } catch {
+    /* ignore */
+  }
+  return String(raw).split(',').map((s) => s.trim()).filter(Boolean);
+}
+
+function parseCombo(raw: any): { group: string; name: string; qty: string; desc?: string }[] {
+  if (!raw) return [];
+  try {
+    const parsed = Array.isArray(raw) ? raw : JSON.parse(String(raw));
+    if (Array.isArray(parsed)) {
+      return parsed.map((x) => ({
+        group: x.group || '套餐明细',
+        name: x.name || '',
+        qty: x.qty || '1份',
+        desc: x.desc || '',
+      }));
+    }
+  } catch {
+    /* ignore */
+  }
+  return [];
+}
 
 function openDish(d?: any) {
   editing.value = d || null;
-  form.value = d ? { ...d } : { name: '', description: '', price: 0, originalPrice: null, stock: 999, tags: '', categoryId: categoryId.value };
+  form.value = d
+    ? { ...d }
+    : {
+        name: '',
+        description: '',
+        image: '',
+        price: 0,
+        originalPrice: null,
+        stock: 999,
+        tags: '',
+        ingredients: '',
+        portion: '',
+        flavor: '',
+        merchantNote: '',
+        isRecommend: 0,
+        categoryId: categoryId.value || categories.value[0]?.id,
+      };
+  detailImagesList.value = parseImages(d?.detailImages);
+  comboList.value = parseCombo(d?.comboItems);
   showDish.value = true;
+}
+
+function addComboRow() {
+  comboList.value.push({ group: '主菜', name: '', qty: '1份', desc: '' });
+}
+
+function removeDetailImage(idx: number) {
+  detailImagesList.value.splice(idx, 1);
+}
+
+async function uploadMainImage(opts: any) {
+  uploadingMain.value = true;
+  try {
+    const res: any = await apiUpload(opts.file);
+    if (!res?.url) throw new Error('上传失败');
+    form.value.image = res.url;
+    ElMessage.success(res.provider === 'aliyun-oss' ? '主图已上传至 OSS' : '主图上传成功');
+  } catch (e: any) {
+    ElMessage.error(e?.message || '上传失败');
+  } finally {
+    uploadingMain.value = false;
+  }
+}
+
+async function uploadDetailImage(opts: any) {
+  try {
+    const res: any = await apiUpload(opts.file);
+    if (!res?.url) throw new Error('上传失败');
+    detailImagesList.value.push(res.url);
+    ElMessage.success('实拍图已添加');
+  } catch (e: any) {
+    ElMessage.error(e?.message || '上传失败');
+  }
 }
 
 function openCategory() {
@@ -101,22 +337,38 @@ function openCategory() {
 }
 
 async function saveDish() {
+  if (!form.value.name?.trim()) {
+    ElMessage.warning('请填写菜品名称');
+    return;
+  }
+  saving.value = true;
   try {
+    const cleanCombos = comboList.value.filter((x) => x.name && x.name.trim());
     await apiSaveDish({
       id: editing.value?.id,
       categoryId: form.value.categoryId,
-      name: form.value.name,
-      description: form.value.description,
+      name: form.value.name.trim(),
+      description: form.value.description || '',
+      image: form.value.image || '',
       price: form.value.price,
       originalPrice: form.value.originalPrice,
       stock: form.value.stock,
-      tags: form.value.tags,
+      tags: form.value.tags || '',
+      ingredients: form.value.ingredients || '',
+      portion: form.value.portion || '',
+      flavor: form.value.flavor || '',
+      merchantNote: form.value.merchantNote || '',
+      detailImages: JSON.stringify(detailImagesList.value),
+      comboItems: cleanCombos.length ? JSON.stringify(cleanCombos) : '',
+      isRecommend: form.value.isRecommend ? 1 : 0,
     });
-    ElMessage.success('保存成功');
+    ElMessage.success('菜品已保存');
     showDish.value = false;
     load();
   } catch (e: any) {
-    ElMessage.error(e.message);
+    ElMessage.error(e.message || '保存失败');
+  } finally {
+    saving.value = false;
   }
 }
 
@@ -160,9 +412,173 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.form-tip {
+.toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.toolbar-left,
+.toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dish-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dish-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+
+.dish-thumb--empty {
+  background: #fff3ec;
+  color: #ff6b2c;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+
+.dish-cell-info {
+  min-width: 0;
+}
+
+.dish-cell-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--app-text-primary);
+}
+
+.dish-cell-desc {
+  margin-top: 2px;
   font-size: 12px;
+  color: var(--app-text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+
+.price-num {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.origin-num {
   color: #999;
+  text-decoration: line-through;
+  margin-left: 6px;
+  font-size: 12px;
+}
+
+.detail-badges {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.section-cap {
+  margin: 4px 0 12px;
+  padding-left: 8px;
+  border-left: 3px solid #ff6b2c;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--app-text-primary);
+}
+
+.upload-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.preview-main {
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+}
+
+.inline-pair {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.form-tip {
   margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--app-text-tertiary);
+}
+
+.detail-gallery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dg-item {
+  position: relative;
+  width: 72px;
+  height: 72px;
+}
+
+.dg-img {
+  width: 72px;
+  height: 72px;
+  border-radius: 8px;
+}
+
+.dg-del {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.dg-add {
+  width: 72px;
+  height: 72px;
+  border: 1px dashed var(--app-separator);
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-size: 11.5px;
+  color: var(--app-text-secondary);
+  cursor: pointer;
+}
+
+.combo-editor {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ce-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 </style>

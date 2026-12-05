@@ -38,6 +38,24 @@ public class Dish {
 
     private String tags;
 
+    /** 主要用料（如：精选清远黑棕鹅、丝苗米、秘制酸梅酱） */
+    private String ingredients;
+
+    /** 份量规格（如：约 480g / 1 人份） */
+    private String portion;
+
+    /** 口味与辣度（如：咸香微甜 · 不辣） */
+    private String flavor;
+
+    /** 商家注释 / 温馨提示 */
+    private String merchantNote;
+
+    /** 详情实拍多图 JSON 数组 */
+    private String detailImages;
+
+    /** 套餐内容明细 JSON 数组（每项含 group/name/qty/desc） */
+    private String comboItems;
+
     private Integer isRecommend;
 
     private Integer status;

@@ -6,6 +6,8 @@ const routes = [
   { path: '/', component: () => import('@/pages/Home.vue') },
   { path: '/search', component: () => import('@/pages/Search.vue') },
   { path: '/merchant/:id', component: () => import('@/pages/MerchantDetail.vue') },
+  { path: '/merchant/:id/reviews', component: () => import('@/pages/MerchantReviews.vue') },
+  { path: '/merchant/:merchantId/dish/:dishId', component: () => import('@/pages/DishDetail.vue') },
   { path: '/cart', component: () => import('@/pages/Cart.vue') },
   { path: '/pay/:orderId', component: () => import('@/pages/Pay.vue') },
   // 扫码收银台：手机扫二维码后访问，「网关视角」页面，无需登录

@@ -314,6 +314,7 @@ onMounted(async () => {
       messages.value = history.map((h) => ({
         role: h.role === 'user' ? 'user' : 'assistant',
         content: h.content || '',
+        cards: Array.isArray(h.cards) ? h.cards : [],
       }));
       await scrollToBottom();
     }

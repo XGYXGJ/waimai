@@ -62,9 +62,9 @@ public class PricingService {
         return Math.max(0, sysConfigService.getDouble(KEY_FREE_DISTANCE, 1.0));
     }
 
-    /** 单笔配送费上限，<=0 表示不限制 */
+    /** 单笔配送费上限，默认 15 元；显式设为 <=0 表示不限制 */
     public double maxFee() {
-        return sysConfigService.getDouble(KEY_MAX_FEE, 0);
+        return sysConfigService.getDouble(KEY_MAX_FEE, 15.0);
     }
 
     /** 平台对商家的抽成比例 [0,1) */
