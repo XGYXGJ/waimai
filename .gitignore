@@ -41,5 +41,6 @@ Thumbs.db
 .env.local
 *.env.local
 
-# ===== IDE 临时 =====
+# ===== IDE / 本地工具临时 =====
 .openidea/
+.claude/

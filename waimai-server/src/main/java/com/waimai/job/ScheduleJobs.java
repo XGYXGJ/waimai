@@ -45,53 +45,13 @@ public class ScheduleJobs {
     private final WsPusher wsPusher;
     private final BehaviorStatsService behaviorStatsService;
 
-    /* ---------- ItemCF 相似度（每日 3:00） ---------- */
+    /* ---------- ItemCF 相似度（每日 3:00 兜底刷新；启动与每小时批处理亦会同步更新） ---------- */
 
     @Scheduled(cron = "0 0 3 * * ?")
     public void computeItemSimilarity() {
         log.info("[job] ItemCF similarity start");
-        LocalDateTime since = LocalDateTime.now().minusDays(90);
-        List<UserBehavior> behaviors = userBehaviorMapper.selectList(
-                new QueryWrapper<UserBehavior>().ge("created_at", since));
-
-        // 用户 -> 当天交互的菜品集合（简化：按用户聚合，不区分天）
-        Map<Long, Set<Long>> userDishes = new HashMap<>();
-        for (UserBehavior b : behaviors) {
-            if (b.getDishId() == null) continue;
-            userDishes.computeIfAbsent(b.getUserId(), k -> new HashSet<>()).add(b.getDishId());
-        }
-
-        // 共现计数
-        Map<Long, Map<Long, Integer>> cooccur = new HashMap<>();
-        Map<Long, Integer> dishPop = new HashMap<>();
-        for (Set<Long> dishes : userDishes.values()) {
-            List<Long> list = new ArrayList<>(dishes);
-            for (Long d : list) dishPop.merge(d, 1, Integer::sum);
-            for (int i = 0; i < list.size(); i++) {
-                for (int j = i + 1; j < list.size(); j++) {
-                    Long a = list.get(i), b = list.get(j);
-                    cooccur.computeIfAbsent(a, k -> new HashMap<>()).merge(b, 1, Integer::sum);
-                    cooccur.computeIfAbsent(b, k -> new HashMap<>()).merge(a, 1, Integer::sum);
-                }
-            }
-        }
-
-        // 写 Redis dish:sim:{dishId} = ["dishId:score", ...]（Top 50）
-        for (Map.Entry<Long, Map<Long, Integer>> e : cooccur.entrySet()) {
-            Long a = e.getKey();
-            double popA = Math.max(dishPop.getOrDefault(a, 1), 1);
-            List<Map.Entry<Long, Integer>> sorted = e.getValue().entrySet().stream()
-                    .sorted((x, y) -> y.getValue() - x.getValue())
-                    .limit(50)
-                    .toList();
-            List<String> sims = sorted.stream()
-                    .map(x -> x.getKey() + ":" + (x.getValue() / Math.sqrt(popA * Math.max(dishPop.getOrDefault(x.getKey(), 1), 1))))
-                    .toList();
-            String key = "dish:sim:" + a;
-            redis.delete(key);
-            if (!sims.isEmpty()) redis.opsForList().rightPushAll(key, sims);
-        }
-        log.info("[job] ItemCF similarity done, dishes={}", cooccur.size());
+        int dishes = behaviorStatsService.computeItemSimilarityBatch();
+        log.info("[job] ItemCF similarity done, dishes={}", dishes);
     }
 
     /* ---------- UserCF 协同过滤与用户画像（每小时整点） ---------- */

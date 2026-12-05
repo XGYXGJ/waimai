@@ -21,8 +21,13 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import com.sun.net.httpserver.HttpServer;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -167,5 +172,81 @@ class AiEngineTest {
         assertEquals("确定要取消订单 501 吗？", confirms.get(0).get("confirmText"));
 
         verify(toolExecutor, times(2)).execute(argThat((ToolRequest r) -> r != null && Long.valueOf(7L).equals(r.getUserId())));
+    }
+
+    @Test
+    void llmGateway_threeTierFallback_circuitBreaksPrimarySkipsInCooldownAndThrowsWhenAllFail() throws Exception {
+        AtomicInteger primaryHits = new AtomicInteger();
+        AtomicInteger backupHits = new AtomicInteger();
+        AtomicInteger backupStatus = new AtomicInteger(200);
+
+        HttpServer mockUpstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        mockUpstream.createContext("/primary/chat/completions", exchange -> {
+            primaryHits.incrementAndGet();
+            byte[] body = "{\"error\":{\"message\":\"Authentication Fails\"}}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(401, body.length);
+            try (OutputStream os = exchange.getResponseBody()) { os.write(body); }
+        });
+        mockUpstream.createContext("/backup/chat/completions", exchange -> {
+            backupHits.incrementAndGet();
+            int st = backupStatus.get();
+            byte[] body = (st == 200
+                    ? "{\"choices\":[{\"message\":{\"content\":\"备用模型已接管\"}}]}"
+                    : "{\"error\":{\"message\":\"Service Unavailable\"}}").getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(st, body.length);
+            try (OutputStream os = exchange.getResponseBody()) { os.write(body); }
+        });
+        mockUpstream.start();
+        try {
+            int port = mockUpstream.getAddress().getPort();
+            AiModel primary = new AiModel();
+            primary.setId(1L);
+            primary.setName("PrimaryInvalid");
+            primary.setProvider("openai");
+            primary.setBaseUrl("http://127.0.0.1:" + port + "/primary");
+            primary.setApiKey("sk-invalid");
+            primary.setModelId("primary-m1");
+            primary.setEnabled(1);
+            primary.setPriority(10);
+
+            AiModel backup = new AiModel();
+            backup.setId(2L);
+            backup.setName("BackupHealthy");
+            backup.setProvider("openai");
+            backup.setBaseUrl("http://127.0.0.1:" + port + "/backup");
+            backup.setApiKey("sk-valid");
+            backup.setModelId("backup-m2");
+            backup.setEnabled(1);
+            backup.setPriority(20);
+
+            when(aiModelMapper.selectList(any())).thenReturn(List.of(primary, backup));
+            LlmModelRegistry registry = new LlmModelRegistry(aiModelMapper);
+            LlmGateway gateway = new LlmGateway(registry, objectMapper);
+
+            List<Map<String, Object>> msgs = List.of(Map.of("role", "user", "content", "你好"));
+
+            // 1→2 级：主模型 401 熔断并自动切备用模型成功
+            String reply1 = gateway.chat(msgs, false, 0.3, 64);
+            assertEquals("备用模型已接管", reply1);
+            assertEquals(1, primaryHits.get());
+            assertEquals(1, backupHits.get());
+
+            // 冷却期内第 2 次调用：直接跳过故障主模型，避免重复超时/报错开销
+            String reply2 = gateway.chat(msgs, false, 0.3, 64);
+            assertEquals("备用模型已接管", reply2);
+            assertEquals(1, primaryHits.get(), "冷却期内不应再次优先尝试故障主模型");
+            assertEquals(2, backupHits.get());
+
+            // 3 级：备用模型也不可用时，整条降级链抛 LlmException 供上层业务做无阻塞兜底
+            backupStatus.set(503);
+            LlmGateway.LlmException ex = assertThrows(
+                    LlmGateway.LlmException.class,
+                    () -> gateway.chat(msgs, false, 0.3, 64));
+            assertTrue(ex.getMessage().contains("降级链全部失败"));
+        } finally {
+            mockUpstream.stop(0);
+        }
     }
 }

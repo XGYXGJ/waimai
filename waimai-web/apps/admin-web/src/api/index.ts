@@ -84,3 +84,6 @@ export const apiAiModelStatus = () => get('/admin/ai-models/status');
 // ---- 店铺流量与转化分析 ----
 export const apiTrafficOverview = (days = 7, merchantId?: number) =>
   get('/admin/traffic/overview', merchantId ? { days, merchantId } : { days });
+
+// ---- 推荐引擎手动重算 ----
+export const apiRecomputeRecommend = () => post<Record<string, any>>('/admin/recommend/recompute');

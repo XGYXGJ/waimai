@@ -20,6 +20,7 @@ public class AdminController {
     private final OperationLogService operationLogService;
     private final com.waimai.service.BidHallService bidHallService;
     private final com.waimai.service.ShopTrafficService shopTrafficService;
+    private final com.waimai.ai.engine.BehaviorStatsService behaviorStatsService;
 
     /* ---------- 商户 ---------- */
 
@@ -195,6 +196,12 @@ public class AdminController {
     @GetMapping("/recommend/funnel")
     public R<?> recommendFunnel() {
         return R.ok(adminService.recommendFunnel());
+    }
+
+    /** 手动触发一次 UserCF + ItemCF + 用户画像批处理计算（供运营与实验验证） */
+    @PostMapping("/recommend/recompute")
+    public R<Map<String, Object>> recommendRecompute() {
+        return R.ok(behaviorStatsService.runUserCfBatch());
     }
 
     /* ---------- 店铺流量分析 ---------- */
