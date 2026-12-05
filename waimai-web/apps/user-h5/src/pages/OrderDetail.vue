@@ -88,7 +88,7 @@
         <van-icon name="chat-o" size="16" class="btn-icon" />
         联系商家 / 骑手
       </van-button>
-      <div class="chat-hint">商家与骑手在同一个频道；送达后 30 分钟内可反馈问题</div>
+      <div class="chat-hint">商家与骑手在同一个频道；送达后 15 天内可随时沟通，聊天记录永久保存</div>
     </section>
   </div>
 </template>

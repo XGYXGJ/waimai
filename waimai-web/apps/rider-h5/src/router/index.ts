@@ -5,6 +5,7 @@ const routes = [
   { path: '/login', component: () => import('@/pages/Login.vue') },
   { path: '/', component: () => import('@/pages/Hall.vue') },
   { path: '/delivering', component: () => import('@/pages/Delivering.vue') },
+  { path: '/messages', component: () => import('@/pages/Messages.vue') },
   { path: '/history', component: () => import('@/pages/History.vue') },
   { path: '/map/:orderId', component: () => import('@/pages/Map.vue') },
   { path: '/chat/:orderId', component: () => import('@/pages/Chat.vue') },

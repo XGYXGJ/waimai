@@ -327,10 +327,10 @@ function submitAddress() {
 <style scoped>
 .ai-card {
   width: 100%;
-  max-width: 310px;
+  max-width: 320px;
   background: var(--wm-bg-card);
-  border: 1px solid var(--wm-border);
-  border-radius: var(--wm-radius-lg);
+  border: 0.5px solid var(--wm-border);
+  border-radius: var(--wm-radius-xl);
   box-shadow: var(--wm-shadow-1);
   overflow: hidden;
 }
@@ -405,8 +405,9 @@ function submitAddress() {
 }
 
 .kv-price {
-  color: #ee0a24;
+  color: var(--wm-primary-dark);
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .item-list {
@@ -434,13 +435,19 @@ function submitAddress() {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 8px;
-  border-radius: 8px;
+  padding: 8px 10px;
+  border-radius: var(--wm-radius-md);
   background: var(--wm-bg-page);
+  transition: transform 0.16s var(--wm-spring), background-color 0.16s ease;
 }
 
 .mini-row.clickable {
   cursor: pointer;
+}
+
+.mini-row.clickable:active {
+  transform: scale(0.985);
+  background: var(--wm-bg-fill);
 }
 
 .mini-main {
@@ -468,8 +475,10 @@ function submitAddress() {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
-  color: var(--wm-text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--wm-text-1);
 }
 
 .fee-text {

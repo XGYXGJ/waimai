@@ -124,6 +124,18 @@ export interface AiToolExecuteResponse {
 export const apiChat = (content: string, location?: { lng?: number; lat?: number }) =>
   post<AiChatResponse>('/ai/chat', { content, lng: location?.lng, lat: location?.lat });
 
+export interface AiHistoryItem {
+  id: number;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt?: string;
+}
+
+export const apiAiHistory = (limit = 60) =>
+  get<AiHistoryItem[]>('/ai/history', { limit });
+
+export const apiAiClearHistory = () => del('/ai/history');
+
 export const apiAiToolExecute = (toolName: string, args: Record<string, any> = {}, confirmed = false) =>
   post<AiToolExecuteResponse>('/ai/tool/execute', { toolName, args, confirmed });
 
@@ -137,8 +149,9 @@ export const apiUpload = async (file: File): Promise<string> => {
   return res?.url || '';
 };
 
-// 订单会话（用户 ↔ 商家）
+// 订单会话（用户 ↔ 商家 ↔ 骑手）
 export const apiImSessions = () => get('/im/sessions');
+export const apiImMarkAllRead = () => post('/im/sessions/read-all');
 export const apiImOpen = (orderId: number) => post('/im/session/open', { orderId });
 export const apiImMessages = (sessionId: number, sinceId?: number) =>
   get(`/im/session/${sessionId}/messages`, sinceId ? { sinceId } : {});

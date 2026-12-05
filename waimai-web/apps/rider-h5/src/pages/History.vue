@@ -41,8 +41,20 @@
         </div>
 
         <div class="card-foot">
-          <span class="order-no">{{ o.orderNo }}</span>
-          <span class="time">{{ formatDateTime(o.deliveredTime || o.createdAt) }}</span>
+          <div class="foot-meta">
+            <span class="order-no">{{ o.orderNo }}</span>
+            <span class="time">{{ formatDateTime(o.deliveredTime || o.createdAt) }}</span>
+          </div>
+          <van-button
+            size="mini"
+            round
+            plain
+            type="primary"
+            icon="chat-o"
+            @click="router.push(`/chat/${o.orderId}`)"
+          >
+            联系顾客/商家
+          </van-button>
         </div>
       </article>
     </div>
@@ -221,6 +233,13 @@ onMounted(load);
   justify-content: space-between;
   align-items: center;
   gap: 8px;
+}
+
+.foot-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .order-no,

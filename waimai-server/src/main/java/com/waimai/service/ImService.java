@@ -18,6 +18,7 @@ import com.waimai.entity.Merchant;
 import com.waimai.entity.Orders;
 import com.waimai.entity.OrderItem;
 import com.waimai.entity.Rider;
+import com.waimai.entity.User;
 import com.waimai.mapper.ImMessageMapper;
 import com.waimai.mapper.ImSessionMapper;
 import com.waimai.mapper.ImTicketMapper;
@@ -25,6 +26,7 @@ import com.waimai.mapper.MerchantMapper;
 import com.waimai.mapper.OrderItemMapper;
 import com.waimai.mapper.OrdersMapper;
 import com.waimai.mapper.RiderMapper;
+import com.waimai.mapper.UserMapper;
 import com.waimai.websocket.WsPusher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -59,6 +61,7 @@ public class ImService {
     private final OrderItemMapper orderItemMapper;
     private final MerchantMapper merchantMapper;
     private final RiderMapper riderMapper;
+    private final UserMapper userMapper;
     private final NotificationService notificationService;
     private final WsPusher wsPusher;
 
@@ -74,8 +77,8 @@ public class ImService {
     public static final String SIDE_MERCHANT = "MERCHANT";
     public static final String SIDE_RIDER = "RIDER";
 
-    /** 送达后会话保留时长（分钟）：处理「餐洒了 / 少送了 / 找不到门」这类必须立刻沟通的售后 */
-    public static final int CHAT_KEEP_MINUTES_AFTER_DELIVERED = 30;
+    /** 送达后会话保留时长（天）：送达后 15 天内可继续沟通反馈售后，超期只读保留历史记录 */
+    public static final int CHAT_KEEP_DAYS_AFTER_DELIVERED = 15;
 
     /** 各方可发送的消息类型。骑手不参与资金处置，因此不能发 ORDER / TICKET 卡片 */
     private static final Map<String, Set<String>> ALLOWED_TYPES = Map.of(
@@ -113,6 +116,16 @@ public class ImService {
                     syncRider(s);
                     return sessionVo(s, SIDE_USER);
                 }).collect(Collectors.toList());
+    }
+
+    /** 用户端一键清除所有 IM 会话未读红点 */
+    public void markAllUserRead(Long userId) {
+        List<ImSession> list = sessionMapper.selectList(
+                new QueryWrapper<ImSession>().eq("user_id", userId).gt("user_unread", 0));
+        for (ImSession s : list) {
+            s.setUserUnread(0);
+            sessionMapper.updateById(s);
+        }
     }
 
     /**
@@ -344,9 +357,20 @@ public class ImService {
                 }).collect(Collectors.toList());
     }
 
+    /** 商户端一键清除全部未读红点 */
+    public void markAllMerchantRead(Long userId) {
+        Long merchantId = merchantIdOf(userId);
+        List<ImSession> list = sessionMapper.selectList(
+                new QueryWrapper<ImSession>().eq("merchant_id", merchantId).gt("merchant_unread", 0));
+        for (ImSession s : list) {
+            s.setMerchantUnread(0);
+            sessionMapper.updateById(s);
+        }
+    }
+
     /* ==================== 骑手端 ==================== */
 
-    /** 骑手可见的会话：只与自己接过的订单相关，且仍在沟通有效期内 */
+    /** 骑手可见的会话：自己配送过的全部订单会话（15 天内可继续发言，超期只读保留历史记录） */
     public List<Map<String, Object>> riderSessions(Long userId) {
         Long riderId = riderIdOf(userId);
         // 先取该骑手接过的全部订单，再反查会话 —— 会话可能在接单前就已由用户创建，
@@ -360,8 +384,18 @@ public class ImService {
                 .stream().map(s -> {
                     syncRider(s);
                     return sessionVo(s, SIDE_RIDER);
-                }).filter(v -> Boolean.TRUE.equals(v.get("chatOpen")))
-                .collect(Collectors.toList());
+                }).collect(Collectors.toList());
+    }
+
+    /** 骑手端一键清除全部未读红点 */
+    public void markAllRiderRead(Long userId) {
+        Long riderId = riderIdOf(userId);
+        List<ImSession> list = sessionMapper.selectList(
+                new QueryWrapper<ImSession>().eq("rider_id", riderId).gt("rider_unread", 0));
+        for (ImSession s : list) {
+            s.setRiderUnread(0);
+            sessionMapper.updateById(s);
+        }
     }
 
     /** 骑手 ID（按登录用户解析） */
@@ -505,43 +539,48 @@ public class ImService {
         Orders o = ordersMapper.selectById(s.getOrderId());
         if (o == null) throw new BizException("订单不存在");
 
-        // 1) 订单已结束：取消 / 退款，没有继续沟通的意义
+        // 1) 订单已结束：取消 / 退款（历史消息仍可查看，仅禁止继续发言）
         if ("CANCELLED".equals(o.getStatus()) || "REFUNDED".equals(o.getStatus())) {
-            throw new BizException("订单已结束，无法继续沟通");
+            throw new BizException("订单已结束，沟通已关闭，如需帮助请联系客服");
         }
 
-        // 2) 已送达：只留 30 分钟售后窗口。这里只看 delivered_time，不看 accept_time ——
-        //    后者对历史数据可能为空，不该拿它当「是否送达」的判据。
+        // 2) 已送达：送达后 15 天内均可继续沟通与反馈售后
         if ("DELIVERED".equals(o.getStatus()) || o.getDeliveredTime() != null) {
             LocalDateTime delivered = o.getDeliveredTime();
             if (delivered == null) return;   // 状态已是送达但缺时间戳：按刚送达处理，不额外拦
-            LocalDateTime deadline = delivered.plusMinutes(CHAT_KEEP_MINUTES_AFTER_DELIVERED);
+            LocalDateTime deadline = delivered.plusDays(CHAT_KEEP_DAYS_AFTER_DELIVERED);
             if (LocalDateTime.now().isAfter(deadline)) {
                 throw new BizException("订单已送达超过 "
-                        + CHAT_KEEP_MINUTES_AFTER_DELIVERED + " 分钟，如需帮助请联系客服");
+                        + CHAT_KEEP_DAYS_AFTER_DELIVERED + " 天，沟通已关闭，如需帮助请联系客服");
             }
             return;
         }
 
-        // 3) 配送中：正常开放
-        if ("ACCEPTED".equals(o.getStatus())
+        // 3) 已支付待接单 / 备餐中 / 待取餐 / 配送中：均正常开放沟通
+        if ("PAID".equals(o.getStatus())
+                || "ACCEPTED".equals(o.getStatus())
                 || "WAITING_PICKUP".equals(o.getStatus())
                 || "DELIVERING".equals(o.getStatus())) {
             return;
         }
 
-        // 4) 其余（PENDING_PAYMENT / PAID）尚未开单
-        throw new BizException("商家接单后才可以发起沟通");
+        // 4) 待支付尚未付款
+        throw new BizException("完成支付后即可联系商家");
+    }
+
+    /** 返回关闭原因；若当前允许沟通则返回 null */
+    private String closeReasonOf(ImSession s) {
+        try {
+            ensureChatOpen(s);
+            return null;
+        } catch (BizException e) {
+            return e.getMessage();
+        }
     }
 
     /** 会话是否处于可沟通状态（前端用来决定入口是否可点） */
     public boolean chatOpen(Long sessionId) {
-        try {
-            ensureChatOpen(requireSession(sessionId));
-            return true;
-        } catch (BizException e) {
-            return false;
-        }
+        return closeReasonOf(requireSession(sessionId)) == null;
     }
 
     /**
@@ -702,13 +741,15 @@ public class ImService {
             v.put("orderNo", o.getOrderNo());
             v.put("payAmount", o.getPayAmount());
             v.put("orderStatus", o.getStatus());
-            // 送达后 30 分钟：前端据此提示「沟通即将关闭」
+            // 送达后 15 天：前端据此提示沟通有效期
             if (o.getDeliveredTime() != null) {
                 v.put("chatDeadline", FMT.format(o.getDeliveredTime()
-                        .plusMinutes(CHAT_KEEP_MINUTES_AFTER_DELIVERED)));
+                        .plusDays(CHAT_KEEP_DAYS_AFTER_DELIVERED)));
             }
         }
-        v.put("chatOpen", chatOpen(s.getId()));
+        String closeReason = closeReasonOf(s);
+        v.put("chatOpen", closeReason == null);
+        v.put("chatCloseReason", closeReason);
         Merchant merchant = merchantMapper.selectById(s.getMerchantId());
         if (merchant != null) {
             v.put("merchantName", merchant.getShopName());
@@ -719,6 +760,15 @@ public class ImService {
             if (r != null) {
                 v.put("riderName", r.getRealName());
                 v.put("riderPhone", r.getPhone());
+            }
+        }
+        if (s.getUserId() != null) {
+            User u = userMapper.selectById(s.getUserId());
+            if (u != null) {
+                String nick = (u.getNickname() != null && !u.getNickname().isBlank())
+                        ? u.getNickname() : ("顾客 #" + u.getId());
+                v.put("customerName", nick);
+                v.put("customerAvatar", u.getAvatar());
             }
         }
         return v;

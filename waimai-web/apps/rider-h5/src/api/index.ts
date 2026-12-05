@@ -25,6 +25,7 @@ export const apiGetDeliveryRoute = (orderId: number) => get(`/rider/order/${orde
 /* ---------- 订单三方会话（骑手侧） ---------- */
 
 export const apiImSessions = () => get('/rider/im/sessions');
+export const apiImMarkAllRead = () => post('/rider/im/sessions/read-all');
 export const apiImOpen = (orderId: number) => post('/rider/im/session/open', { orderId });
 export const apiImMessages = (sessionId: number, sinceId?: number) =>
   get(`/rider/im/session/${sessionId}/messages`, sinceId ? { sinceId } : {});

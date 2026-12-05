@@ -23,6 +23,19 @@ public class AiController {
         return R.ok(aiService.chat(UserContext.userId(), req));
     }
 
+    /** 获取当前用户的 AI 客服历史聊天记录 */
+    @GetMapping("/history")
+    public R<java.util.List<Map<String, Object>>> history(@RequestParam(defaultValue = "60") int limit) {
+        return R.ok(aiService.chatHistory(UserContext.userId(), limit));
+    }
+
+    /** 清空当前用户的 AI 客服历史聊天记录 */
+    @DeleteMapping("/history")
+    public R<Void> clearHistory() {
+        aiService.clearChatHistory(UserContext.userId());
+        return R.ok();
+    }
+
     /** AI 卡片按钮 / 高风险操作二次确认执行入口（JWT 鉴权，userId 由服务端注入） */
     @PostMapping("/tool/execute")
     public R<ToolResponse> executeTool(@RequestBody WebDTO.AiToolExecuteReq req) {

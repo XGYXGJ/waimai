@@ -56,6 +56,7 @@ export const apiReplyReview = (reviewId: number, reply: string) => post(`/review
 
 /* ---------- 顾客会话 / 售后工单 ---------- */
 export const apiImSessions = () => get('/merchant/im/sessions');
+export const apiImMarkAllRead = () => post('/merchant/im/sessions/read-all');
 export const apiImMessages = (sessionId: number, sinceId?: number) =>
   get(`/merchant/im/session/${sessionId}/messages`, sinceId ? { sinceId } : {});
 export const apiImSend = (sessionId: number, data: any) => post(`/merchant/im/session/${sessionId}/send`, data);
