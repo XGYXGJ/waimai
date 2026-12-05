@@ -1,1 +1,4 @@
-& "C:\Users\DOGorGOD\.m2\wrapper\dists\apache-maven-3.9.16\56ba1f9f\bin\mvn.cmd" "-f" "E:\BiSHe\waimai\waimai-server\pom.xml" "spring-boot:run"
+﻿# Windows PowerShell 一键启动后端（自动从项目根目录 .env 加载密钥）
+$ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
+mvn -f "$PSScriptRoot\pom.xml" -pl waimai-server spring-boot:run

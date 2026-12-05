@@ -81,7 +81,8 @@ public class RecommendService {
             m.put("score", sd.finalScore);
             m.put("ctr", sd.ctr);
             m.put("bidScore", sd.bidScore);
-            m.put("reason", "近期热门，很多人都在点");
+            String defaultReason = defaultReasonOf(sd.source);
+            m.put("reason", defaultReason);
 
             if (userId != null) {
                 RecommendLog logRow = new RecommendLog();
@@ -94,7 +95,7 @@ public class RecommendService {
                 logRow.setIsExposed(1);
                 logRow.setIsClicked(0);
                 logRow.setIsOrdered(0);
-                logRow.setReason("近期热门，很多人都在点");
+                logRow.setReason(defaultReason);
                 recommendLogMapper.insert(logRow);
                 m.put("logId", logRow.getId());
 
@@ -168,14 +169,18 @@ public class RecommendService {
 
     private Set<Long> nearbyMerchantIds(Double lng, Double lat) {
         List<Merchant> open = merchantMapper.selectList(
-                new QueryWrapper<Merchant>().eq("open_status", 1));
+                new QueryWrapper<Merchant>().eq("open_status", 1).eq("audit_status", 1));
+        double defaultRadius = sysConfigService.getDouble("delivery.radius_km", 5.0);
         Set<Long> ids = new HashSet<>();
         for (Merchant m : open) {
             if (m.getLng() == null || m.getLat() == null) { ids.add(m.getId()); continue; }
             if (lng == null || lat == null) { ids.add(m.getId()); continue; }
+            double radius = (m.getDeliveryRadiusKm() != null && m.getDeliveryRadiusKm().doubleValue() > 0)
+                    ? m.getDeliveryRadiusKm().doubleValue()
+                    : defaultRadius;
             double dist = GeoUtil.distanceKm(lng, lat,
                     m.getLng().doubleValue(), m.getLat().doubleValue());
-            if (dist <= 3.0) ids.add(m.getId());
+            if (dist <= radius) ids.add(m.getId());
         }
         if (ids.isEmpty()) open.forEach(m -> ids.add(m.getId()));
         return ids;
@@ -269,6 +274,12 @@ public class RecommendService {
         Map<Long, Double> bidScoreMap = batchReadBidScores(
                 candidates.stream().map(s -> s.dish.getMerchantId()).filter(Objects::nonNull).collect(Collectors.toSet()));
 
+        // 按召回来源归一化 recScore 到 [0, 1]，防止 UserCF/ItemCF 累加分值量级压制其他权重
+        Map<String, Double> maxBySource = new HashMap<>();
+        for (ScoredDish s : candidates) {
+            maxBySource.merge(s.source, Math.max(s.recScore, 0.0), Math::max);
+        }
+
         for (ScoredDish s : candidates) {
             double sales  = s.dish.getMonthlySales() == null ? 0 : s.dish.getMonthlySales();
             double rating = s.merchantRating > 0 ? s.merchantRating : 4.5;
@@ -277,7 +288,9 @@ public class RecommendService {
             s.ctr = ctr;
             s.bidScore = bid;
 
-            double recScore     = s.recScore * sourceWeight(s.source);
+            double denom        = Math.max(maxBySource.getOrDefault(s.source, 1.0), 1e-6);
+            double normRec      = Math.min(1.0, Math.max(0.0, s.recScore / denom));
+            double recScore     = normRec * sourceWeight(s.source);
             double qualityScore = 0.5 * (sales / maxSales) + 0.5 * (rating / 5.0);
             double ctrScore     = Math.min(ctr * 10, 1.0);   // CTR 归一化到 [0,1]
             double epsilon      = Math.random() * 0.005;
@@ -380,6 +393,16 @@ public class RecommendService {
             case "HOT"     -> 0.15;
             case "GEO"     -> 0.10;
             default        -> 0.05;
+        };
+    }
+
+    private static String defaultReasonOf(String source) {
+        return switch (source) {
+            case "USERCF" -> "与你口味相似的食客都在点";
+            case "ITEMCF" -> "和你常点的菜品很搭配";
+            case "TAG"    -> "精准匹配你的口味偏好";
+            case "GEO"    -> "附近配送范围内的口碑热菜";
+            default       -> "近期热门，很多人都在点";
         };
     }
 

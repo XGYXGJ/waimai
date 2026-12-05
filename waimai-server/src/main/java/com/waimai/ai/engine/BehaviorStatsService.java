@@ -212,15 +212,71 @@ public class BehaviorStatsService {
             }
         }
 
+        // 2.5 计算 ItemCF 菜品共现相似度 Top-50 写入 Redis dish:sim:{dishId}
+        int itemSimDishes = computeItemSimilarityBatch();
+
         // 3. 更新用户标签画像 user:profile:{userId}（合并冷启动 user:pref:{userId}）
         updateUserProfiles(matrix);
 
         redis.opsForValue().set("rec:usercf:last_run",
                 String.valueOf(Instant.now().getEpochSecond()), Duration.ofHours(24));
 
+        long elapsedMs = System.currentTimeMillis() - t0;
         summary.put("users", users.size());
-        log.info("[UserCF] 批处理完成：users={}，耗时 {}ms", users.size(), System.currentTimeMillis() - t0);
+        summary.put("itemSimDishes", itemSimDishes);
+        summary.put("elapsedMs", elapsedMs);
+        log.info("[UserCF+ItemCF] 批处理完成：users={}，itemSimDishes={}，耗时 {}ms",
+                users.size(), itemSimDishes, elapsedMs);
         return summary;
+    }
+
+    /** 计算 ItemCF 菜品共现余弦相似度（近 90 天行为），写入 Redis dish:sim:{dishId} */
+    public int computeItemSimilarityBatch() {
+        List<UserBehavior> behaviors = userBehaviorMapper.selectList(
+                new QueryWrapper<UserBehavior>()
+                        .ge("created_at", LocalDateTime.now().minusDays(90))
+                        .isNotNull("dish_id")
+                        .last("LIMIT 200000"));
+        if (behaviors == null || behaviors.isEmpty()) return 0;
+
+        Map<Long, Set<Long>> userDishes = new HashMap<>();
+        for (UserBehavior b : behaviors) {
+            if (b.getUserId() == null || b.getDishId() == null) continue;
+            userDishes.computeIfAbsent(b.getUserId(), k -> new HashSet<>()).add(b.getDishId());
+        }
+
+        Map<Long, Map<Long, Integer>> cooccur = new HashMap<>();
+        Map<Long, Integer> dishPop = new HashMap<>();
+        for (Set<Long> dishes : userDishes.values()) {
+            List<Long> list = new ArrayList<>(dishes);
+            for (Long d : list) dishPop.merge(d, 1, Integer::sum);
+            for (int i = 0; i < list.size(); i++) {
+                for (int j = i + 1; j < list.size(); j++) {
+                    Long a = list.get(i), b = list.get(j);
+                    cooccur.computeIfAbsent(a, k -> new HashMap<>()).merge(b, 1, Integer::sum);
+                    cooccur.computeIfAbsent(b, k -> new HashMap<>()).merge(a, 1, Integer::sum);
+                }
+            }
+        }
+
+        for (Map.Entry<Long, Map<Long, Integer>> e : cooccur.entrySet()) {
+            Long a = e.getKey();
+            double popA = Math.max(dishPop.getOrDefault(a, 1), 1);
+            List<String> sims = e.getValue().entrySet().stream()
+                    .map(x -> Map.entry(x.getKey(),
+                            x.getValue() / Math.sqrt(popA * Math.max(dishPop.getOrDefault(x.getKey(), 1), 1))))
+                    .sorted((x, y) -> Double.compare(y.getValue(), x.getValue()))
+                    .limit(50)
+                    .map(x -> x.getKey() + ":" + String.format(Locale.ROOT, "%.4f", x.getValue()))
+                    .toList();
+            String key = "dish:sim:" + a;
+            redis.delete(key);
+            if (!sims.isEmpty()) {
+                redis.opsForList().rightPushAll(key, sims);
+                redis.expire(key, 6, TimeUnit.HOURS);
+            }
+        }
+        return cooccur.size();
     }
 
     private void updateUserProfiles(Map<Long, Map<Long, Double>> matrix) {

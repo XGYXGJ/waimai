@@ -3,7 +3,10 @@
     <div class="toolbar">
       <span class="refresh-hint" v-if="refreshedAt">上次刷新：{{ refreshedAt }}</span>
       <span v-else class="refresh-hint">实时推荐引擎与召回监控</span>
-      <el-button type="primary" :loading="loading" @click="load">刷新指标</el-button>
+      <div class="toolbar-actions">
+        <el-button :loading="recomputing" @click="recompute">立即重算协同过滤</el-button>
+        <el-button type="primary" :loading="loading" @click="load">刷新指标</el-button>
+      </div>
     </div>
 
     <!-- 整体指标卡片 -->
@@ -78,9 +81,12 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
+import { ElMessage } from 'element-plus'
 import { get } from '@waimai/shared'
+import { apiRecomputeRecommend } from '@/api'
 
 const loading = ref(false)
+const recomputing = ref(false)
 const stats = ref<any>({})
 const sourceData = ref<{ source: string; count: number }[]>([])
 const funnelData = ref({ expose: 0, click: 0, order: 0 })
@@ -170,6 +176,22 @@ async function load() {
   }
 }
 
+async function recompute() {
+  recomputing.value = true
+  try {
+    const res: any = await apiRecomputeRecommend()
+    const users = res?.users ?? 0
+    const simDishes = res?.itemSimDishes ?? 0
+    const elapsed = res?.elapsedMs ?? 0
+    ElMessage.success(`协同过滤重算完成：用户 ${users} 人，相似菜品 ${simDishes} 道（耗时 ${elapsed}ms）`)
+    await load()
+  } catch (e: any) {
+    ElMessage.error(e?.message || '重算失败，请确认后端服务已更新')
+  } finally {
+    recomputing.value = false
+  }
+}
+
 onMounted(load)
 </script>
 
@@ -184,6 +206,13 @@ onMounted(load)
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
+}
+
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .refresh-hint {

@@ -482,6 +482,14 @@ public class AiService {
         String key = "user:profile:" + userId;
         redis.opsForHash().putAll(key, profile);
         redis.expire(key, java.time.Duration.ofDays(7));
+
+        // 立即失效该用户的每日推荐缓存，确保冷启动选完口味后下一次请求即时生效
+        try {
+            Set<String> stale = redis.keys("ai:daily:" + userId + ":*");
+            if (stale != null && !stale.isEmpty()) {
+                redis.delete(stale);
+            }
+        } catch (Exception ignored) { }
         log.info("冷启动画像初始化 userId={} tags={}", userId, tags);
     }
 
@@ -565,17 +573,25 @@ public class AiService {
         return Map.of("items", result);
     }
 
-    /** 简单预测：近7天均值 × 趋势（clamp 0.8~1.2） */
+    /**
+     * 销量预测：Holt 阻尼双指数平滑（Level + Trend，α=0.6, β=0.4, φ=0.8）。
+     * 相比等权 7 日均值，能及时响应近期周期波动与拐点，避免相位滞后导致的备货偏差。
+     */
     private int simpleForecast(List<DishSalesDaily> sales) {
         if (sales.isEmpty()) return 0;
-        if (sales.size() < 7) {
-            return (int) Math.round(sales.stream().mapToInt(DishSalesDaily::getQuantity).average().orElse(0));
+        if (sales.size() == 1) return Math.max(0, sales.get(0).getQuantity());
+        double alpha = 0.6;
+        double beta = 0.4;
+        double phi = 0.8;
+        double level = sales.get(0).getQuantity();
+        double trend = sales.get(1).getQuantity() - level;
+        for (int i = 1; i < sales.size(); i++) {
+            double y = sales.get(i).getQuantity();
+            double prevLevel = level;
+            level = alpha * y + (1.0 - alpha) * (level + phi * trend);
+            trend = beta * (level - prevLevel) + (1.0 - beta) * phi * trend;
         }
-        List<Integer> qty = sales.stream().map(DishSalesDaily::getQuantity).toList();
-        double base = qty.subList(qty.size() - 7, qty.size()).stream().mapToDouble(Integer::doubleValue).average().orElse(0);
-        double prev = qty.subList(qty.size() - 14, qty.size() - 7).stream().mapToDouble(Integer::doubleValue).average().orElse(base);
-        double trend = prev == 0 ? 1.0 : Math.max(0.8, Math.min(1.2, base / prev));
-        return (int) Math.round(base * trend);
+        return (int) Math.max(0, Math.round(level + phi * trend));
     }
 
     private String toJsonQuietly(Object obj) {
