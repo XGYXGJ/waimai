@@ -17,8 +17,8 @@ public class CartController {
     private final CartService cartService;
 
     @GetMapping
-    public R<Map<String, Object>> list() {
-        return R.ok(cartService.list(UserContext.userId()));
+    public R<Map<String, Object>> list(@RequestParam(required = false) Long merchantId) {
+        return R.ok(cartService.list(UserContext.userId(), merchantId));
     }
 
     @PostMapping("/add")
@@ -34,8 +34,12 @@ public class CartController {
     }
 
     @DeleteMapping("/clear")
-    public R<Void> clear() {
-        cartService.clear(UserContext.userId());
+    public R<Void> clear(@RequestParam(required = false) Long merchantId) {
+        if (merchantId != null) {
+            cartService.clearMerchant(UserContext.userId(), merchantId);
+        } else {
+            cartService.clear(UserContext.userId());
+        }
         return R.ok();
     }
 }

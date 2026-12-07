@@ -2,10 +2,8 @@
   <div class="login-wrap">
     <div class="login-card">
       <div class="login-brand">
-        <div class="brand-icon">
-          <el-icon :size="26"><Shop /></el-icon>
-        </div>
-        <h2>商户中心</h2>
+        <div class="brand-icon brand-icon--svg" v-html="brandLogoSvg" aria-hidden="true"></div>
+        <h2>小饿商户中心</h2>
         <p class="subtitle">使用商户账号登录管理店铺与订单</p>
       </div>
 
@@ -60,8 +58,10 @@
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import { setAuth } from '@waimai/shared';
+import { setAuth, buildBrandLogoSvg } from '@waimai/shared';
 import { apiLogin, apiRegister } from '@/api';
+
+const brandLogoSvg = buildBrandLogoSvg('merchant', 64);
 
 const router = useRouter();
 const phone = ref('');
@@ -198,5 +198,12 @@ h2 {
   padding: 10px 12px;
   border-radius: 10px;
   line-height: 1.5;
+}
+.brand-icon--svg {
+  width: 64px !important;
+  height: 64px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 8px 18px rgba(234, 88, 12, 0.28));
 }
 </style>

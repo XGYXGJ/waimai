@@ -1,45 +1,119 @@
 <template>
   <div class="hall">
-    <van-nav-bar title="抢单大厅">
-      <template #right>
-        <van-icon name="service-o" size="18" @click="router.push('/me')" />
-      </template>
-    </van-nav-bar>
+    <!-- 顶部 Apple 毛玻璃导航头：像用户端一样直接展示骑手当前定位，方便确认与切换 -->
+    <header class="rider-nav">
+      <div class="nav-top">
+        <button class="loc-pill pressable" type="button" @click="goLocation">
+          <van-icon name="location" size="15" class="loc-pin" />
+          <span class="loc-text">{{ locationText }}</span>
+          <van-icon name="arrow-down" size="11" class="loc-caret" />
+        </button>
+        <div class="nav-actions">
+          <button
+            class="icon-btn pressable"
+            :class="{ spinning: locating }"
+            type="button"
+            aria-label="刷新定位"
+            title="刷新定位"
+            @click="refreshLocation"
+          >
+            <van-icon name="replay" size="15" />
+          </button>
+          <button
+            class="icon-btn pressable"
+            type="button"
+            aria-label="地图选点"
+            title="手动设置定位"
+            @click="goLocation"
+          >
+            <van-icon name="aim" size="15" />
+          </button>
+          <button
+            class="icon-btn pressable"
+            type="button"
+            aria-label="个人中心"
+            title="我的"
+            @click="router.push('/me')"
+          >
+            <van-icon name="user-o" size="15" />
+          </button>
+        </div>
+      </div>
 
-    <div class="status-banner-wrap">
-      <div v-if="hasLoc" class="loc-pill">
-        <span class="pulse-dot"></span>
-        <span>已按实时距离排序，优先推荐附近订单</span>
+      <div class="sub-bar">
+        <div class="sub-left">
+          <span v-if="hasLoc" class="pulse-dot"></span>
+          <van-icon v-else name="info-o" size="13" class="warn-ico" />
+          <span class="sub-text">
+            {{ hasLoc ? '已按实时距离排序 · 优先推荐附近商家' : '尚未确认位置，点击上方定位栏即可校准距离' }}
+          </span>
+        </div>
+        <span class="hall-count" v-if="orders.length">{{ orders.length }} 单可抢</span>
       </div>
-      <div v-else class="loc-pill loc-pill--warn">
-        <van-icon name="info-o" size="14" />
-        <span>未上报位置，当前按下单时间排序</span>
-      </div>
-    </div>
+    </header>
 
     <van-pull-refresh v-model="refreshing" @refresh="load">
       <div class="order-grid">
         <article class="order-card pressable" v-for="o in orders" :key="o.orderId">
           <div class="card-head">
             <div class="shop">
+              <span class="pickup-tag">取</span>
               <span class="shop-name">{{ o.merchantName || '未知商家' }}</span>
               <span v-if="o.pickupDistanceKm != null" class="dist-pill dist-pill--blue">
-                取货 {{ formatDistance(o.pickupDistanceKm) }}
+                距你 {{ formatDistance(o.pickupDistanceKm) }}
               </span>
               <span v-else class="dist-pill">距离未知</span>
             </div>
             <span class="order-no">#{{ String(o.orderNo || '').slice(-6) || o.orderId }}</span>
           </div>
 
-          <div class="route-box">
-            <div class="addr-line">
-              <span class="route-dot route-dot--to"></span>
-              <span class="addr-text">{{ o.addressText || '未填写收货地址' }}</span>
+          <!-- 抢单大厅仅展示取餐商家信息（不泄露客户姓名、手机号与收货地址） -->
+          <div class="merchant-box">
+            <div class="merchant-line">
+              <van-icon name="shop-o" size="14" class="m-ico" />
+              <span class="m-addr">{{ o.merchantAddress || '商家暂未填写详细地址' }}</span>
             </div>
-            <div class="addr-line addr-sub" v-if="o.contact || o.phone">
-              <van-icon name="phone-o" size="13" class="ico" />
-              <span class="addr-text">{{ o.contact || '匿名' }} {{ o.phone }}</span>
+            <div class="merchant-meta">
+              <span class="meta-chip" v-if="o.itemsSummary">
+                <van-icon name="bag-o" size="12" />
+                {{ o.itemsSummary }}
+              </span>
+              <span class="meta-chip meta-chip--privacy">
+                <van-icon name="shield-o" size="12" />
+                接单后查看顾客地址与联系方式
+              </span>
             </div>
+          </div>
+
+          <!-- 顾客备注：默认收起美观预览，点击后平滑展开完整备注 -->
+          <div
+            v-if="o.remark && o.remark.trim()"
+            class="remark-accordion"
+            :class="{ expanded: isRemarkExpanded(o.orderId) }"
+            role="button"
+            tabindex="0"
+            @click="toggleRemark(o.orderId)"
+            @keyup.enter="toggleRemark(o.orderId)"
+          >
+            <div class="remark-head">
+              <span class="remark-badge">
+                <van-icon name="notes-o" size="12" />
+                备注
+              </span>
+              <span v-if="!isRemarkExpanded(o.orderId)" class="remark-preview">
+                {{ o.remark }}
+              </span>
+              <span v-else class="remark-preview remark-preview--label">订单备注详情</span>
+              <span class="remark-toggle">
+                {{ isRemarkExpanded(o.orderId) ? '收起' : '展开' }}
+                <van-icon :name="isRemarkExpanded(o.orderId) ? 'arrow-up' : 'arrow-down'" size="11" />
+              </span>
+            </div>
+            <transition name="remark-fade">
+              <div v-if="isRemarkExpanded(o.orderId)" class="remark-body">
+                {{ o.remark }}
+              </div>
+            </transition>
           </div>
 
           <div class="fee-row">
@@ -59,14 +133,20 @@
 
           <div class="card-foot">
             <span class="time">{{ formatDateTime(o.createdAt) }} 下单</span>
-            <van-button size="small" type="primary" color="var(--rider-primary)" round @click="grab(o.orderId)">
+            <van-button
+              size="small"
+              type="primary"
+              color="var(--rider-primary)"
+              round
+              @click="grab(o.orderId)"
+            >
               立即抢单
             </van-button>
           </div>
         </article>
       </div>
+
       <van-empty v-if="!orders.length && !loadFailed" description="暂无待接订单" />
-      <!-- 区分「加载失败」与「暂无订单」：静默 catch 会让两者看起来一样 -->
       <div v-if="loadFailed" class="load-failed">
         <van-empty :description="failMsg" />
         <van-button type="primary" round size="small" @click="load">重新加载</van-button>
@@ -80,20 +160,52 @@ import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast } from 'vant';
 import { apiHall, apiGrab, apiReportLocation } from '@/api';
-import { formatDistance, formatDateTime, formatMoney } from '@waimai/shared';
+import {
+  formatDistance,
+  formatDateTime,
+  formatMoney,
+  loadAmap,
+  reverseGeocode,
+  getSavedLocation,
+  setSavedLocation,
+  locationLabel,
+} from '@waimai/shared';
 
 const router = useRouter();
 const orders = ref<any[]>([]);
 const refreshing = ref(false);
+const locating = ref(false);
 const loadFailed = ref(false);
 const failMsg = ref('加载失败');
+const savedLoc = ref(getSavedLocation());
+const expandedRemarks = ref<Record<number, boolean>>({});
 
-/** 至少有一单算出了「骑手 → 商家」距离，说明位置已上报 */
-const hasLoc = computed(() => orders.value.some((o) => o.pickupDistanceKm != null));
+const locationText = computed(() => {
+  if (locating.value) return '正在获取当前位置…';
+  if (!savedLoc.value) return '点击确认当前位置';
+  return locationLabel(savedLoc.value);
+});
 
-/** 商家 → 收货地址 的里程（商家可没配坐标，这时给个占位而不是空白） */
+/** 本地已有定位或后端算出了「骑手 → 商家」距离，说明位置已上报 */
+const hasLoc = computed(() => !!savedLoc.value || orders.value.some((o) => o.pickupDistanceKm != null));
+
 function distText(km?: number | null): string {
   return km == null ? '—' : formatDistance(km);
+}
+
+function isRemarkExpanded(orderId: number) {
+  return !!expandedRemarks.value[orderId];
+}
+
+function toggleRemark(orderId: number) {
+  expandedRemarks.value = {
+    ...expandedRemarks.value,
+    [orderId]: !expandedRemarks.value[orderId],
+  };
+}
+
+function goLocation() {
+  router.push('/location');
 }
 
 async function grab(id: number) {
@@ -102,29 +214,76 @@ async function grab(id: number) {
     showToast('抢单成功');
     router.push(`/map/${id}`);
   } catch (e: any) {
-    showToast(e.message);
+    showToast(e.message || '抢单失败');
     load();
   }
 }
 
-/**
- * 进入大厅时自动请求地理位置并上报，从而触发服务端按距离排序。
- * 失败时静默降级（不阻断页面加载）。
- */
-function requestAndReportLocation() {
-  if (!navigator.geolocation) return;
+async function reportAndSave(lng: number, lat: number, silent = false) {
+  let text = savedLoc.value?.text;
+  try {
+    await loadAmap(['AMap.Geocoder']);
+    const addr = await reverseGeocode(lng, lat);
+    if (addr) text = addr;
+  } catch {
+    /* 逆地理编码失败时回退坐标展示 */
+  }
+  if (!text) text = `已定位 (${lat.toFixed(3)}, ${lng.toFixed(3)})`;
+  savedLoc.value = setSavedLocation({ lng, lat, text });
+  try {
+    await apiReportLocation(lng, lat);
+    await load();
+    if (!silent) showToast('位置已更新');
+  } catch {
+    if (!silent) showToast('定位上报失败，请稍后重试');
+  }
+}
+
+function refreshLocation() {
+  if (!navigator.geolocation) {
+    showToast('浏览器不支持定位，请手动选点');
+    goLocation();
+    return;
+  }
+  locating.value = true;
   navigator.geolocation.getCurrentPosition(
     async (pos) => {
       try {
-        await apiReportLocation(pos.coords.longitude, pos.coords.latitude);
-        // 上报成功后重新拉取订单（此时服务端会按距离排序）
-        await load();
-      } catch {
-        // 上报失败不影响使用
+        await reportAndSave(pos.coords.longitude, pos.coords.latitude, false);
+      } finally {
+        locating.value = false;
       }
     },
     () => {
-      // 用户拒绝或定位失败，静默降级，提示保持"按下单时间排序"
+      locating.value = false;
+      showToast('定位失败，请点定位栏手动选点');
+    },
+    { enableHighAccuracy: true, timeout: 8000, maximumAge: 10000 }
+  );
+}
+
+async function syncInitialLocation() {
+  const cached = getSavedLocation();
+  savedLoc.value = cached;
+  if (cached) {
+    // 已有骑手确认过的位置：先立刻同步给后端按距离排序
+    apiReportLocation(cached.lng, cached.lat)
+      .then(() => load())
+      .catch(() => {});
+    return;
+  }
+  if (!navigator.geolocation) return;
+  locating.value = true;
+  navigator.geolocation.getCurrentPosition(
+    async (pos) => {
+      try {
+        await reportAndSave(pos.coords.longitude, pos.coords.latitude, true);
+      } finally {
+        locating.value = false;
+      }
+    },
+    () => {
+      locating.value = false;
     },
     { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
   );
@@ -143,8 +302,7 @@ async function load() {
 
 onMounted(async () => {
   await load();
-  // 加载完后异步请求定位（不阻塞首屏）
-  requestAndReportLocation();
+  syncInitialLocation();
 });
 </script>
 
@@ -155,25 +313,115 @@ onMounted(async () => {
   padding-bottom: calc(74px + env(safe-area-inset-bottom));
 }
 
-.status-banner-wrap {
-  padding: 10px 12px 2px;
+/* ---------------- 顶部 Apple 毛玻璃定位头（对齐用户端首页体验） ---------------- */
+.rider-nav {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  padding: 10px 12px 9px;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-bottom: 0.5px solid var(--rider-hairline);
+}
+
+.nav-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .loc-pill {
-  display: flex;
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 9px 13px;
-  border-radius: 12px;
+  gap: 5px;
+  height: 36px;
+  padding: 0 12px;
+  border: 0.5px solid rgba(36, 180, 90, 0.25);
+  border-radius: var(--rider-radius-full);
   background: var(--rider-primary-50);
-  color: var(--rider-primary-dark);
-  font-size: 12px;
-  font-weight: 500;
+  color: var(--rider-text-1);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
 }
 
-.loc-pill--warn {
-  background: var(--rider-amber-50);
+.loc-pin {
+  color: var(--rider-primary);
+  flex-shrink: 0;
+}
+
+.loc-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.loc-caret {
+  color: var(--rider-text-3);
+  flex-shrink: 0;
+}
+
+.nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 0.5px solid var(--rider-hairline);
+  background: var(--rider-bg-card);
+  color: var(--rider-text-2);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.icon-btn.spinning :deep(.van-icon) {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.sub-bar {
+  margin-top: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--rider-text-3);
+}
+
+.sub-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sub-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.warn-ico {
   color: var(--rider-amber-text);
+  flex-shrink: 0;
 }
 
 .pulse-dot {
@@ -185,8 +433,19 @@ onMounted(async () => {
   flex-shrink: 0;
 }
 
+.hall-count {
+  flex-shrink: 0;
+  padding: 1px 8px;
+  border-radius: var(--rider-radius-full);
+  background: var(--rider-primary-50);
+  color: var(--rider-primary-dark);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------- 订单卡片 ---------------- */
 .order-grid {
-  padding: 8px 12px 0;
+  padding: 10px 12px 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -214,6 +473,19 @@ onMounted(async () => {
   gap: 6px;
   flex: 1;
   min-width: 0;
+}
+
+.pickup-tag {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #ff9500 0%, #ff6b00 100%);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .shop-name {
@@ -249,53 +521,142 @@ onMounted(async () => {
   flex-shrink: 0;
 }
 
-.route-box {
+/* 商家信息盒（不展示客户隐私） */
+.merchant-box {
   padding: 10px 12px;
   border-radius: 12px;
   background: var(--rider-bg-page);
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 7px;
 }
 
-.addr-line {
+.merchant-line {
   display: flex;
   align-items: flex-start;
-  gap: 7px;
+  gap: 6px;
   color: var(--rider-text-1);
   font-size: 13px;
   font-weight: 500;
   line-height: 1.45;
 }
 
-.addr-sub {
-  color: var(--rider-text-3);
-  font-weight: 400;
-  font-size: 12px;
-}
-
-.route-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  margin-top: 6px;
-  flex-shrink: 0;
-}
-
-.route-dot--to {
-  background: var(--rider-primary);
-}
-
-.ico {
+.m-ico {
   flex-shrink: 0;
   margin-top: 2px;
-  color: var(--rider-text-3);
+  color: #e67700;
 }
 
-.addr-text {
+.m-addr {
   word-break: break-all;
 }
 
+.merchant-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--rider-bg-card);
+  border: 0.5px solid var(--rider-hairline);
+  color: var(--rider-text-2);
+  font-size: 11.5px;
+}
+
+.meta-chip--privacy {
+  color: var(--rider-text-3);
+  background: rgba(60, 60, 67, 0.04);
+}
+
+/* 备注折叠卡（美观可点击展开） */
+.remark-accordion {
+  margin-top: 9px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #fffaf0 0%, #fff6e5 100%);
+  border: 0.5px solid rgba(255, 149, 0, 0.28);
+  cursor: pointer;
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.remark-accordion.expanded {
+  border-color: rgba(255, 149, 0, 0.5);
+  box-shadow: 0 3px 10px rgba(255, 149, 0, 0.1);
+}
+
+.remark-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.remark-badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 149, 0, 0.16);
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.remark-preview {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  color: #7c4a03;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.remark-preview--label {
+  font-weight: 600;
+  color: #9a5b04;
+}
+
+.remark-toggle {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #d97706;
+}
+
+.remark-body {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 0.5px dashed rgba(217, 119, 6, 0.28);
+  font-size: 13px;
+  line-height: 1.55;
+  color: #5c3702;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.remark-fade-enter-active,
+.remark-fade-leave-active {
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.remark-fade-enter-from,
+.remark-fade-leave-to {
+  opacity: 0;
+  transform: translateY(-3px);
+}
+
+/* 费用与底部 */
 .fee-row {
   display: flex;
   align-items: center;

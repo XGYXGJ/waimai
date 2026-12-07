@@ -6,3 +6,4 @@ export * from './format';
 export * from './location';
 export * from './amap';
 export * from './asset';
+export * from './brand';

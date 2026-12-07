@@ -9,9 +9,11 @@ import com.waimai.common.result.ResultCode;
 import com.waimai.common.util.GeoUtil;
 import com.waimai.common.util.JsonUtil;
 import com.waimai.entity.Merchant;
+import com.waimai.entity.OrderItem;
 import com.waimai.entity.Orders;
 import com.waimai.entity.Rider;
 import com.waimai.mapper.MerchantMapper;
+import com.waimai.mapper.OrderItemMapper;
 import com.waimai.mapper.OrdersMapper;
 import com.waimai.mapper.RiderMapper;
 import com.waimai.websocket.WaimaiWsHandler;
@@ -47,6 +49,7 @@ public class RiderService {
 
     private final RiderMapper riderMapper;
     private final OrdersMapper ordersMapper;
+    private final OrderItemMapper orderItemMapper;
     private final MerchantMapper merchantMapper;
     private final TrackService trackService;
     private final OrderService orderService;
@@ -85,7 +88,8 @@ public class RiderService {
                 .isNull("rider_id")
                 .in("status", "ACCEPTED", "WAITING_PICKUP")
                 .orderByDesc("created_at").last("limit 50"));
-        return brief(list, riderPoint(userId));
+        // 抢单大厅隐藏客户隐私（姓名、手机号、详细地址），仅展示商家信息、距离、配送费与备注
+        return brief(list, riderPoint(userId), false);
     }
 
     /** 我的配送订单（进行中 + 已送达） */
@@ -108,7 +112,7 @@ public class RiderService {
                 .eq("rider_id", riderId)
                 .in("status", statuses)
                 .orderByDesc("updated_at").last("limit 50"));
-        return brief(list, null);
+        return brief(list, riderPointByRiderId(riderId), true);
     }
 
     /**
@@ -315,12 +319,13 @@ public class RiderService {
     /**
      * 组装骑手端订单卡片。
      *
-     * @param origin 骑手最近一次上报的位置 {@code [lng, lat]}；null 表示没有定位
+     * @param origin              骑手最近一次上报的位置 {@code [lng, lat]}；null 表示没有定位
+     * @param includeCustomerInfo 是否返回客户隐私信息（接单后为 true，抢单大厅为 false）
      */
-    private List<Map<String, Object>> brief(List<Orders> list, double[] origin) {
+    private List<Map<String, Object>> brief(List<Orders> list, double[] origin, boolean includeCustomerInfo) {
         if (list.isEmpty()) return List.of();
 
-        // 商家坐标批量取，避免逐单 selectById 的 N+1
+        // 商家信息批量取，避免逐单 selectById 的 N+1
         Map<Long, Merchant> merchants = list.stream()
                 .map(Orders::getMerchantId)
                 .filter(Objects::nonNull)
@@ -329,19 +334,33 @@ public class RiderService {
                 .filter(Objects::nonNull)
                 .collect(Collectors.toMap(Merchant::getId, Function.identity(), (a, b) -> a));
 
+        // 批量取商品件数与首个商品名称摘要
+        List<Long> orderIds = list.stream().map(Orders::getId).toList();
+        Map<Long, Integer> qtyMap = new LinkedHashMap<>();
+        Map<Long, String> firstItemMap = new LinkedHashMap<>();
+        for (OrderItem oi : orderItemMapper.selectList(
+                new QueryWrapper<OrderItem>().in("order_id", orderIds).orderByAsc("id"))) {
+            qtyMap.merge(oi.getOrderId(), oi.getQuantity() == null ? 1 : oi.getQuantity(), Integer::sum);
+            firstItemMap.putIfAbsent(oi.getOrderId(), oi.getDishName());
+        }
+
         List<Map<String, Object>> out = new ArrayList<>(list.size());
         for (Orders o : list) {
-            out.add(briefOne(o, merchants.get(o.getMerchantId()), origin));
+            out.add(briefOne(o, merchants.get(o.getMerchantId()), origin, includeCustomerInfo,
+                    qtyMap.getOrDefault(o.getId(), 0), firstItemMap.get(o.getId())));
         }
-        Comparator<Map<String, Object>> byDistance = Comparator
-                .comparing((Map<String, Object> m) -> m.get("pickupDistanceKm") == null ? 1 : 0)
-                .thenComparing(m -> (BigDecimal) m.get("pickupDistanceKm"),
-                        Comparator.nullsLast(Comparator.naturalOrder()));
-        out.sort(byDistance);
+        if (!includeCustomerInfo) {
+            Comparator<Map<String, Object>> byDistance = Comparator
+                    .comparing((Map<String, Object> m) -> m.get("pickupDistanceKm") == null ? 1 : 0)
+                    .thenComparing(m -> (BigDecimal) m.get("pickupDistanceKm"),
+                            Comparator.nullsLast(Comparator.naturalOrder()));
+            out.sort(byDistance);
+        }
         return out;
     }
 
-    private Map<String, Object> briefOne(Orders o, Merchant m, double[] origin) {
+    private Map<String, Object> briefOne(Orders o, Merchant m, double[] origin, boolean includeCustomerInfo,
+                                         int itemCount, String firstDishName) {
         Map<String, Object> addr = parseAddress(o.getAddressSnapshot());
         Map<String, Object> vo = new LinkedHashMap<>();
         vo.put("orderId", o.getId());
@@ -351,13 +370,21 @@ public class RiderService {
         vo.put("merchantId", o.getMerchantId());
         vo.put("merchantName", m == null ? "" : nullToEmpty(m.getShopName()));
         vo.put("merchantAddress", m == null ? "" : nullToEmpty(m.getAddress()));
+        vo.put("merchantLng", m == null ? null : m.getLng());
+        vo.put("merchantLat", m == null ? null : m.getLat());
+        if (includeCustomerInfo) {
+            vo.put("merchantPhone", m == null ? "" : nullToEmpty(m.getPhone()));
+            // 地址快照是下单时写下的 JSON 文本，拆成结构化字段给前端直接展示（不要把原文丢给前端）
+            vo.put("contact", str(addr.get("contact")));
+            vo.put("phone", str(addr.get("phone")));
+            vo.put("addressText", str(addr.get("detail")));
+            vo.put("lng", addr.get("lng"));
+            vo.put("lat", addr.get("lat"));
+        }
 
-        // 地址快照是下单时写下的 JSON 文本，拆成结构化字段给前端直接展示（不要把原文丢给前端）
-        vo.put("contact", str(addr.get("contact")));
-        vo.put("phone", str(addr.get("phone")));
-        vo.put("addressText", str(addr.get("detail")));
-        vo.put("lng", addr.get("lng"));
-        vo.put("lat", addr.get("lat"));
+        vo.put("remark", nullToEmpty(o.getRemark()));
+        vo.put("itemCount", itemCount);
+        vo.put("itemsSummary", firstDishName == null ? "" : (itemCount > 1 ? firstDishName + " 等 " + itemCount + " 件" : firstDishName));
 
         vo.put("payAmount", o.getPayAmount());
         vo.put("deliveryFee", o.getDeliveryFee());   // 该单配送费（用户实付的那部分）
@@ -380,7 +407,11 @@ public class RiderService {
 
     /** 骑手最近一次上报的位置 {@code [lng, lat]}；从未上报过返回 null */
     private double[] riderPoint(Long userId) {
-        Map<String, Object> loc = trackService.latest(riderIdOf(userId));
+        return riderPointByRiderId(riderIdOf(userId));
+    }
+
+    private double[] riderPointByRiderId(Long riderId) {
+        Map<String, Object> loc = trackService.latest(riderId);
         if (loc == null) return null;
         Object lng = loc.get("lng");
         Object lat = loc.get("lat");
@@ -418,26 +449,155 @@ public class RiderService {
     }
 
     /**
-     * 查询订单的骑行路线点（从 Redis 取，接单时异步写入）。
-     *
-     * @return {@code {points: [[lng,lat],...], source: "amap"}} 或
-     *         {@code {points: null, source: "none"}}（路线未就绪时降级，前端自行直线插值）
+     * 查询订单的骑行路线规划（支持传入骑手实时位置，返回分段规划与预计用时）：
+     * <ul>
+     *   <li>{@code merchantToCustomer}：商家 → 客户（优先读 Redis 缓存，未命中时即时规划并缓存）</li>
+     *   <li>{@code riderToMerchant}：骑手 → 商家（传入骑手坐标且商家有坐标时规划）</li>
+     *   <li>{@code riderToCustomer}：骑手 → 客户（配送中阶段传入骑手坐标时规划）</li>
+     *   <li>顶层保留 {@code points} / {@code source} 兼容旧调用</li>
+     * </ul>
      */
     public Map<String, Object> getRoute(Long orderId) {
-        String json = redis.opsForValue().get(ROUTE_KEY_PREFIX + orderId);
-        // Map.of 不允许 null 值，路线未就绪时必须用 HashMap 构造
-        Map<String, Object> fallback = new java.util.HashMap<>();
-        fallback.put("points", null);
-        fallback.put("source", "none");
-        if (json == null || json.isBlank()) {
-            return fallback;
+        return getRoute(orderId, null, null);
+    }
+
+    public Map<String, Object> getRoute(Long orderId, Double fromLng, Double fromLat) {
+        Map<String, Object> resp = new LinkedHashMap<>();
+        Orders order = ordersMapper.selectById(orderId);
+        Merchant merchant = order == null ? null : merchantMapper.selectById(order.getMerchantId());
+        double[] dest = extractDestCoords(order);
+        double[] shop = (merchant != null && merchant.getLng() != null && merchant.getLat() != null
+                && merchant.getLng().doubleValue() != 0 && merchant.getLat().doubleValue() != 0)
+                ? new double[]{merchant.getLng().doubleValue(), merchant.getLat().doubleValue()}
+                : null;
+
+        // 1) 商家 → 客户主路线（优先 Redis 缓存，未命中时即时调高德规划并缓存）
+        Map<String, Object> m2c = loadOrPlanMerchantToCustomer(orderId, shop, dest);
+        resp.put("merchantToCustomer", m2c);
+        resp.put("points", m2c.get("points"));
+        resp.put("source", m2c.get("source"));
+        resp.put("distanceMeters", m2c.get("distanceMeters"));
+        resp.put("durationSeconds", m2c.get("durationSeconds"));
+
+        // 2) 若前端传了骑手当前位置，规划当前阶段对应的实时骑行路线
+        boolean hasOrigin = fromLng != null && fromLat != null
+                && Math.abs(fromLng) > 1e-6 && Math.abs(fromLat) > 1e-6;
+        if (hasOrigin && shop != null) {
+            resp.put("riderToMerchant", planSegment(fromLng, fromLat, shop[0], shop[1]));
         }
+        if (hasOrigin && dest != null) {
+            resp.put("riderToCustomer", planSegment(fromLng, fromLat, dest[0], dest[1]));
+        }
+        return resp;
+    }
+
+    private double[] extractDestCoords(Orders order) {
+        if (order == null || order.getAddressSnapshot() == null || order.getAddressSnapshot().isBlank()) return null;
         try {
-            Object points = objectMapper.readValue(json, List.class);
-            return Map.of("points", points, "source", "amap");
-        } catch (Exception e) {
-            log.warn("[Route] 路线 JSON 解析失败 orderId={}: {}", orderId, e.getMessage());
-            return fallback;
+            JsonNode node = objectMapper.readTree(order.getAddressSnapshot());
+            JsonNode lngNode = node.get("lng");
+            JsonNode latNode = node.get("lat");
+            if (lngNode != null && latNode != null && !lngNode.isNull() && !latNode.isNull()) {
+                double lng = lngNode.asDouble();
+                double lat = latNode.asDouble();
+                if (lng != 0 && lat != 0) return new double[]{lng, lat};
+            }
+        } catch (Exception ignored) {
+            // ignore
         }
+        return null;
+    }
+
+    private Map<String, Object> loadOrPlanMerchantToCustomer(Long orderId, double[] shop, double[] dest) {
+        String json = null;
+        try {
+            json = redis.opsForValue().get(ROUTE_KEY_PREFIX + orderId);
+        } catch (Exception ignored) {
+            // Redis 不可用时继续走即时规划或直线兜底
+        }
+        if (json != null && !json.isBlank()) {
+            try {
+                List<?> pts = objectMapper.readValue(json, List.class);
+                if (pts != null && pts.size() > 1) {
+                    int distM = estimatePolylineMeters(pts);
+                    int durS = Math.max(60, (int) Math.round(distM / 4.2));
+                    Map<String, Object> seg = new LinkedHashMap<>();
+                    seg.put("points", pts);
+                    seg.put("source", "amap");
+                    seg.put("distanceMeters", distM);
+                    seg.put("durationSeconds", durS);
+                    return seg;
+                }
+            } catch (Exception e) {
+                log.warn("[Route] 路线 JSON 解析失败 orderId={}: {}", orderId, e.getMessage());
+            }
+        }
+        if (shop != null && dest != null) {
+            Map<String, Object> seg = planSegment(shop[0], shop[1], dest[0], dest[1]);
+            if ("amap".equals(seg.get("source"))) {
+                try {
+                    redis.opsForValue().set(ROUTE_KEY_PREFIX + orderId,
+                            objectMapper.writeValueAsString(seg.get("points")), 4, TimeUnit.HOURS);
+                } catch (Exception ignored) {
+                    // 缓存失败不影响返回
+                }
+            }
+            return seg;
+        }
+        Map<String, Object> empty = new LinkedHashMap<>();
+        empty.put("points", null);
+        empty.put("source", "none");
+        empty.put("distanceMeters", 0);
+        empty.put("durationSeconds", 0);
+        return empty;
+    }
+
+    private Map<String, Object> planSegment(double fromLng, double fromLat, double toLng, double toLat) {
+        AmapClient.BikingPlan plan = amapClient.bikingRouteDetail(fromLng, fromLat, toLng, toLat);
+        Map<String, Object> seg = new LinkedHashMap<>();
+        if (plan != null && !plan.isEmpty()) {
+            seg.put("points", plan.points());
+            seg.put("source", "amap");
+            int distM = plan.distanceMeters() > 0 ? plan.distanceMeters()
+                    : (int) Math.round(GeoUtil.distanceKm(fromLng, fromLat, toLng, toLat) * 1000);
+            int durS = plan.durationSeconds() > 0 ? plan.durationSeconds()
+                    : Math.max(60, (int) Math.round(distM / 4.2));
+            seg.put("distanceMeters", distM);
+            seg.put("durationSeconds", durS);
+            return seg;
+        }
+        // 高德 Key 未配或接口失败时降级为直线插值，保证地图上仍有清晰路径与预估距离/时间
+        List<double[]> linear = new ArrayList<>();
+        int steps = 12;
+        for (int i = 0; i <= steps; i++) {
+            double t = (double) i / steps;
+            linear.add(new double[]{
+                    BigDecimal.valueOf(fromLng + (toLng - fromLng) * t).setScale(6, RoundingMode.HALF_UP).doubleValue(),
+                    BigDecimal.valueOf(fromLat + (toLat - fromLat) * t).setScale(6, RoundingMode.HALF_UP).doubleValue()
+            });
+        }
+        int distM = (int) Math.round(GeoUtil.distanceKm(fromLng, fromLat, toLng, toLat) * 1000);
+        int durS = Math.max(60, (int) Math.round(distM / 4.0));
+        seg.put("points", linear);
+        seg.put("source", "linear");
+        seg.put("distanceMeters", distM);
+        seg.put("durationSeconds", durS);
+        return seg;
+    }
+
+    @SuppressWarnings("unchecked")
+    private int estimatePolylineMeters(List<?> pts) {
+        double totalKm = 0;
+        double[] prev = null;
+        for (Object item : pts) {
+            if (!(item instanceof List<?> pair) || pair.size() < 2) continue;
+            double lng = ((Number) pair.get(0)).doubleValue();
+            double lat = ((Number) pair.get(1)).doubleValue();
+            if (prev != null) {
+                totalKm += GeoUtil.distanceKm(prev[0], prev[1], lng, lat);
+            }
+            prev = new double[]{lng, lat};
+        }
+        return (int) Math.round(totalKm * 1000);
     }
 }

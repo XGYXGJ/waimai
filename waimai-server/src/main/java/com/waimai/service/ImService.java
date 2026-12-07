@@ -127,6 +127,21 @@ public class ImService {
         }
     }
 
+    /** 系统主动向该订单的三方会话写入通知消息（如：待接单超时自动取消退款），并推送未读红点 */
+    public void pushSystemOrderNotice(Orders order, String content) {
+        if (order == null || content == null || content.isBlank()) return;
+        ImSession s = getOrCreate(order);
+        ImMessage m = insertMessage(s, "SYSTEM", "TEXT", content, null);
+        touchSession(s, content);
+        s.setUserUnread((s.getUserUnread() == null ? 0 : s.getUserUnread()) + 1);
+        sessionMapper.updateById(s);
+        try {
+            wsPusher.pushImMessage(s.getId(), messageVo(m), receiverUserIds(s));
+        } catch (Exception e) {
+            log.warn("system order notice ws push failed: {}", e.getMessage());
+        }
+    }
+
     /**
      * 拉取消息。sinceId 用于增量轮询；进入会话时顺带把本侧未读清零。
      *

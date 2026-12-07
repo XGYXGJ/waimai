@@ -3,11 +3,14 @@
     <!-- 顶部 Apple 毛玻璃导航头：定位胶囊 + iOS 搜索框 -->
     <header class="apple-nav">
       <div class="nav-top">
-        <button class="loc-pill pressable" type="button" @click="goLocation">
-          <van-icon name="location" size="15" class="loc-pin" />
-          <span class="loc-text">{{ locationText }}</span>
-          <van-icon name="arrow-down" size="11" class="loc-caret" />
-        </button>
+        <div class="nav-left">
+          <span class="nav-brand-logo" v-html="brandLogoSvg" aria-hidden="true"></span>
+          <button class="loc-pill pressable" type="button" @click="goLocation">
+            <van-icon name="location" size="15" class="loc-pin" />
+            <span class="loc-text">{{ locationText }}</span>
+            <van-icon name="arrow-down" size="11" class="loc-caret" />
+          </button>
+        </div>
         <div class="nav-actions">
           <button class="icon-btn pressable" type="button" aria-label="刷新定位" @click.stop="refreshLocation">
             <van-icon name="replay" size="15" />
@@ -353,9 +356,11 @@ import {
   apiCartList,
   apiCartAdd,
 } from '@/api';
-import { getSavedLocation, setSavedLocation, locationLabel } from '@waimai/shared';
+import { getSavedLocation, setSavedLocation, locationLabel, buildBrandLogoSvg } from '@waimai/shared';
 import type { RecommendItem } from '@waimai/shared';
 import { trackImpressions, trackTrafficEvent, rememberShopSource, type TrafficSource } from '@/utils/traffic';
+
+const brandLogoSvg = buildBrandLogoSvg('user', 30);
 
 const router = useRouter();
 const keyword = ref('');
@@ -1572,5 +1577,22 @@ onMounted(() => {
   .cart-pill {
     right: max(20px, calc(50% - 540px));
   }
+}
+.nav-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.nav-brand-logo {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 3px 8px rgba(255, 59, 68, 0.24));
 }
 </style>

@@ -131,12 +131,6 @@
       </article>
     </section>
 
-    <!-- 购物车里是别家的菜：给出明确入口，不静默丢弃 -->
-    <div class="other-shop-tip" v-if="otherShopCart">
-      <span>购物车中还有「{{ otherShopCart.merchantName || '其他商家' }}」的 {{ otherShopCart.count }} 件商品</span>
-      <van-button size="small" type="primary" @click="clearOtherShop">清空并换店</van-button>
-    </div>
-
     <!-- 用户评价入口卡（完整评价已独立至评价子页） -->
     <section class="reviews-entry" @click="goReviews">
       <div class="re-left">
@@ -171,9 +165,9 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { showToast, showConfirmDialog } from 'vant';
+import { showToast } from 'vant';
 import {
-  apiMerchantDetail, apiCartUpdate, apiCartList, apiCartClear, apiMerchantReviews,
+  apiMerchantDetail, apiCartUpdate, apiCartList, apiMerchantReviews,
   apiToggleFavorite, apiToggleDishFavorite, apiFavoriteStatus,
 } from '@/api';
 import type { Dish } from '@waimai/shared';
@@ -274,8 +268,6 @@ function jumpCategory(catId: number) {
  * 底部购物车栏（v-if="totalQty > 0"）就凭空消失了。
  */
 const cartMap = ref<Record<number, number>>({});
-/** 购物车里是别家商家的菜时，把信息留住给用户一个明确的选择入口 */
-const otherShopCart = ref<{ merchantId: number; merchantName?: string; count: number } | null>(null);
 /** 防抖：同一次操作未完成前不允许再改，避免连点产生竞态 */
 const pending = ref<Record<number, boolean>>({});
 
@@ -331,45 +323,16 @@ async function changeQty(d: Dish, v: number) {
   setQty(d.id, qty); // 乐观更新，点下去立刻有反馈
   try {
     await apiCartUpdate(d.id, qty);
-    otherShopCart.value = null;
     if (qty > old) {
       trackTrafficEvent({ merchantId, eventType: 'CART_ADD', source: entrySource, dishId: d.id });
     }
   } catch (e: any) {
     setQty(d.id, old); // 失败回滚，避免显示和实际不一致
-    const msg = e?.message || '操作失败';
-    showToast(msg);
-    if (msg.includes('其他商家')) await offerSwitchShop();
+    showToast(e?.message || '操作失败');
   } finally {
     const p = { ...pending.value };
     delete p[d.id];
     pending.value = p;
-  }
-}
-
-/** 购物车属于其他商家：问一下要不要清空换店（绝不静默清空用户的东西） */
-async function offerSwitchShop() {
-  try {
-    await showConfirmDialog({
-      title: '更换商家',
-      message: `购物车中还有「${otherShopCart.value?.merchantName || '其他商家'}」的商品，切换商家需要先清空购物车。`,
-      confirmButtonText: '清空并继续',
-      cancelButtonText: '再想想',
-    });
-  } catch {
-    return; // 用户点了取消
-  }
-  await clearOtherShop();
-}
-
-async function clearOtherShop() {
-  try {
-    await apiCartClear();
-    otherShopCart.value = null;
-    cartMap.value = {};
-    showToast('已清空购物车');
-  } catch (e: any) {
-    showToast(e.message || '清空失败');
   }
 }
 
@@ -378,30 +341,17 @@ function goCart() {
     showToast(`还差 ¥${gapToMin.value.toFixed(2)} 起送`);
     return;
   }
-  router.push('/cart');
+  router.push({ path: '/cart', query: { merchantId: String(merchantId) } });
 }
 
-/** 把后端的购物车同步进页面（进页面 / 返回页面时都要调） */
+/** 把当前店铺的购物车同步进页面（各店购物车完全独立，互不干扰） */
 async function loadCart() {
-  const cart: any = await apiCartList();
+  const cart: any = await apiCartList(merchantId);
   const records: any[] = cart?.records || [];
   if (!records.length) {
     cartMap.value = {};
-    otherShopCart.value = null;
     return;
   }
-  const cartMerchantId = Number(cart.merchantId ?? records[0].merchantId);
-  if (cartMerchantId !== merchantId) {
-    // 别家的菜：不往 stepper 上填，也不偷偷删，交给用户决定
-    otherShopCart.value = {
-      merchantId: cartMerchantId,
-      merchantName: cart.merchantName,
-      count: records.reduce((s, r) => s + Number(r.quantity || 0), 0),
-    };
-    cartMap.value = {};
-    return;
-  }
-  otherShopCart.value = null;
   const next: Record<number, number> = {};
   for (const r of records) {
     const dishId = Number(r.dishId);
@@ -821,20 +771,6 @@ onMounted(load);
   font-size: 10px;
   font-weight: 600;
   line-height: 15px;
-}
-
-/* ---------------- 其他商家的购物车提示 ---------------- */
-.other-shop-tip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--wm-space-2);
-  margin: 10px 12px;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: var(--wm-amber-bg);
-  color: var(--wm-amber-text);
-  font-size: 13px;
 }
 
 /* ---------------- 评价 ---------------- */

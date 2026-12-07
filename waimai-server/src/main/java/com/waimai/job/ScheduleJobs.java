@@ -242,4 +242,32 @@ public class ScheduleJobs {
         }
         log.info("[job] timeout orders cancelled, scanned={}, cancelled={}", list.size(), done);
     }
+
+    /* ---------- 待接单超过 30 分钟自动取消并退款（每分钟） ---------- */
+
+    /**
+     * 每分钟扫描处于「待接单（PAID）」且已支付超过 {@link OrderService#ORDER_ACCEPT_TIMEOUT_MINUTES} 分钟的订单，
+     * 自动取消并全额原路退款，同时在客服处向用户推送退款提示。
+     */
+    @Scheduled(cron = "0 * * * * ?")
+    public void cancelAcceptTimeoutOrders() {
+        LocalDateTime deadline = LocalDateTime.now().minusMinutes(OrderService.ORDER_ACCEPT_TIMEOUT_MINUTES);
+        List<Orders> list = ordersMapper.selectList(new QueryWrapper<Orders>()
+                .eq("status", "PAID")
+                .and(w -> w.isNotNull("pay_time").lt("pay_time", deadline)
+                        .or(o -> o.isNull("pay_time").lt("created_at", deadline))));
+        if (list.isEmpty()) {
+            return;
+        }
+        int done = 0;
+        for (Orders order : list) {
+            try {
+                orderService.cancelOnAcceptTimeout(order.getId());
+                done++;
+            } catch (Exception e) {
+                log.warn("[job] 待接单超时退款订单 {} 失败：{}", order.getId(), e.getMessage());
+            }
+        }
+        log.info("[job] accept-timeout orders refunded, scanned={}, refunded={}", list.size(), done);
+    }
 }

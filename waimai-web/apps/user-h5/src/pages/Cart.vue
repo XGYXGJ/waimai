@@ -1,17 +1,106 @@
 <template>
-  <div class="cart-page">
-    <van-nav-bar title="确认订单" left-arrow @click-left="$router.back()">
+  <div class="cart-page" :class="{ 'cart-page--list': isGroupListView }">
+    <van-nav-bar :title="isGroupListView ? '购物车' : '确认订单'" left-arrow @click-left="$router.back()">
       <template #right>
-        <span v-if="items.length" class="nav-clear" @click="confirmClear">清空购物车</span>
+        <span v-if="isGroupListView && cartGroups.length" class="nav-clear" @click="confirmClearAll">清空全部</span>
+        <span v-else-if="!isGroupListView && items.length" class="nav-clear" @click="confirmClear">清空本店</span>
       </template>
     </van-nav-bar>
 
     <!-- 加载中 -->
     <van-loading v-if="loading" class="page-loading" vertical>加载中...</van-loading>
 
+    <!-- 多店购物车分组列表（各店互不干扰，独立结算） -->
+    <template v-else-if="isGroupListView">
+      <div class="multi-shop-bar">
+        <van-icon name="shop-o" size="15" />
+        <span>共 {{ cartGroups.length }} 家店铺，各店购物车相互独立、分别结算</span>
+      </div>
+
+      <section class="card group-card" v-for="g in cartGroups" :key="g.merchantId">
+        <div class="group-head">
+          <div class="group-shop" @click="$router.push(`/merchant/${g.merchantId}`)">
+            <span
+              class="squircle-icon squircle-icon--shop group-logo"
+              :style="g.logo ? { backgroundImage: `url(${g.logo})`, backgroundSize: 'cover', backgroundPosition: 'center' } : {}"
+            >
+              <van-icon v-if="!g.logo" name="shop-o" size="17" />
+            </span>
+            <h2 class="group-shop-name">{{ g.merchantName || '商家' }}</h2>
+            <van-tag v-if="g.openStatus !== 1" type="default" round size="mini">休息中</van-tag>
+            <van-icon name="arrow" size="12" class="row-arrow" />
+          </div>
+          <button type="button" class="group-clear-btn" @click="confirmClearGroup(g)">清空</button>
+        </div>
+
+        <div class="cart-item" v-for="it in g.items" :key="it.dishId">
+          <div
+            class="ci-thumb"
+            :style="it.image ? { backgroundImage: `url(${it.image})`, backgroundSize: 'cover', backgroundPosition: 'center' } : {}"
+            aria-hidden="true"
+          >
+            <span v-if="!it.image">{{ (it.dishName || '菜')[0] }}</span>
+          </div>
+          <div class="ci-main">
+            <div class="ci-name">{{ it.dishName }}</div>
+            <div class="ci-price">
+              <span class="price">{{ money(it.price) }}</span>
+              <span class="ci-unit"> × {{ Number(it.quantity || 0) }}</span>
+            </div>
+          </div>
+          <van-stepper
+            theme="round"
+            button-size="22"
+            :model-value="Number(it.quantity || 0)"
+            :min="0"
+            :max="MAX_QTY"
+            @change="(v: any) => onGroupItemQtyChange(it, Number(v))"
+          />
+          <span class="ci-subtotal">¥{{ money(Number(it.price) * Number(it.quantity || 0)) }}</span>
+        </div>
+
+        <div class="group-foot">
+          <div class="group-summary">
+            <span class="group-count">共 {{ g.totalQty }} 件</span>
+            <span class="price group-amount">{{ money(g.dishAmount) }}</span>
+            <span class="group-gap" v-if="groupGapToMin(g) > 0">
+              还差 ¥{{ money(groupGapToMin(g)) }} 起送
+            </span>
+          </div>
+          <van-button
+            round
+            size="small"
+            type="primary"
+            color="var(--wm-primary)"
+            :disabled="g.openStatus !== 1 || groupGapToMin(g) > 0"
+            @click="enterCheckout(g.merchantId)"
+          >
+            {{ g.openStatus !== 1 ? '休息中' : groupGapToMin(g) > 0 ? '未达起送价' : '去结算' }}
+          </van-button>
+        </div>
+      </section>
+    </template>
+
     <!-- 空购物车 -->
-    <van-empty v-else-if="!items.length" description="购物车是空的">
-      <van-button round type="primary" color="var(--wm-primary)" @click="$router.back()">回去逛逛</van-button>
+    <van-empty
+      v-else-if="!items.length"
+      :description="otherGroupsCount > 0 ? '本店购物车已空' : '购物车是空的'"
+    >
+      <div class="empty-actions">
+        <van-button
+          v-if="otherGroupsCount > 0"
+          round
+          type="primary"
+          color="var(--wm-primary)"
+          @click="$router.replace('/cart')"
+        >查看其余 {{ otherGroupsCount }} 家店铺</van-button>
+        <van-button
+          round
+          :type="otherGroupsCount > 0 ? 'default' : 'primary'"
+          :color="otherGroupsCount > 0 ? undefined : 'var(--wm-primary)'"
+          @click="$router.back()"
+        >回去逛逛</van-button>
+      </div>
     </van-empty>
 
     <template v-else>
@@ -272,12 +361,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
-import { useRouter } from 'vue-router';
+import { ref, computed, onMounted, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { showToast, showConfirmDialog } from 'vant';
 import AddressEditor from '@/components/AddressEditor.vue';
 import {
   apiCartList, apiCartClear, apiAddresses, apiOrderCreate, apiOrderPreview, apiReceiveCoupon, apiCartUpdate,
+  type CartMerchantGroup,
 } from '@/api';
 import { getShopSource } from '@/utils/traffic';
 
@@ -286,7 +376,18 @@ const CODE_REPEAT_SUBMIT = 40013;
 const CODE_ORDER_STATUS_CHANGED = 40010;
 const CODE_OUT_OF_RANGE = 40014;
 
+const route = useRoute();
 const router = useRouter();
+const cartGroups = ref<CartMerchantGroup[]>([]);
+const queryMerchantId = computed(() => {
+  const v = Number(route.query.merchantId);
+  return Number.isFinite(v) && v > 0 ? v : null;
+});
+/** 从全局入口进入且存在多家店铺时展示按店分组列表；带 merchantId 或仅 1 家店时直接进确认订单 */
+const isGroupListView = computed(() => !queryMerchantId.value && cartGroups.value.length > 1);
+const otherGroupsCount = computed(() =>
+  cartGroups.value.filter((g) => Number(g.merchantId) !== Number(merchantId.value)).length,
+);
 const items = ref<any[]>([]);
 const addresses = ref<any[]>([]);
 const selectedAddress = ref<any>(null);
@@ -745,13 +846,85 @@ async function submit() {
   }
 }
 
-/* ---------- 清空购物车 ---------- */
+/* ---------- 多店分组操作 ---------- */
+
+function groupGapToMin(g: CartMerchantGroup) {
+  return Math.max(0, Number(g.minOrderAmount || 0) - Number(g.dishAmount || 0));
+}
+
+function enterCheckout(mId: number) {
+  router.push({ path: '/cart', query: { merchantId: String(mId) } });
+}
+
+async function onGroupItemQtyChange(it: any, v: number) {
+  const qty = Math.max(0, Math.min(Number(v) || 0, MAX_QTY));
+  if (qty === Number(it.quantity || 0)) return;
+  try {
+    await apiCartUpdate(Number(it.dishId), qty);
+    const all: any = await apiCartList();
+    cartGroups.value = all?.groups || [];
+    // 若删减后只剩 0 或 1 家店，重新走 load() 确保结算页预览和地址状态完整初始化
+    if (cartGroups.value.length <= 1) {
+      await load();
+    }
+  } catch (e: any) {
+    showToast(e?.message || '修改数量失败');
+  }
+}
+
+async function confirmClearGroup(g: CartMerchantGroup) {
+  try {
+    await showConfirmDialog({
+      title: '清空本店购物车',
+      message: `确定要清空「${g.merchantName || '该商家'}」的 ${g.totalQty} 件商品吗？其他店铺不受影响。`,
+      confirmButtonText: '清空',
+      confirmButtonColor: 'var(--wm-danger)',
+    });
+  } catch {
+    return;
+  }
+  try {
+    await apiCartClear(g.merchantId);
+    showToast(`已清空「${g.merchantName || '该商家'}」`);
+    await load();
+  } catch (e: any) {
+    showToast(e?.message || '清空失败');
+  }
+}
+
+async function confirmClearAll() {
+  try {
+    await showConfirmDialog({
+      title: '清空全部购物车',
+      message: `确定要清空全部 ${cartGroups.value.length} 家店铺的购物车吗？`,
+      confirmButtonText: '全部清空',
+      confirmButtonColor: 'var(--wm-danger)',
+    });
+  } catch {
+    return;
+  }
+  try {
+    await apiCartClear();
+    cartGroups.value = [];
+    items.value = [];
+    qtyMap.value = {};
+    usableCoupons.value = [];
+    selectedCoupon.value = null;
+    couponOptOut.value = false;
+    dishAmount.value = 0;
+    showToast('已清空全部购物车');
+  } catch (e: any) {
+    showToast(e?.message || '清空失败');
+  }
+}
+
+/* ---------- 清空本店购物车 ---------- */
 
 async function confirmClear() {
   try {
     await showConfirmDialog({
-      title: '清空购物车',
-      message: '确定要清空购物车吗？清空后需要重新选购。',
+      title: '清空本店购物车',
+      message: `确定要清空「${merchantName.value || '当前商家'}」的购物车吗？其他店铺的商品不会受影响。`,
       confirmButtonText: '清空',
       confirmButtonColor: 'var(--wm-danger)',
     });
@@ -759,14 +932,15 @@ async function confirmClear() {
     return; // 用户点了取消
   }
   try {
-    await apiCartClear();
+    await apiCartClear(merchantId.value ?? undefined);
+    cartGroups.value = cartGroups.value.filter((g) => Number(g.merchantId) !== Number(merchantId.value));
     items.value = [];
     qtyMap.value = {};
     usableCoupons.value = [];
     selectedCoupon.value = null;
     couponOptOut.value = false;
     dishAmount.value = 0;
-    showToast('已清空');
+    showToast('已清空本店购物车');
   } catch (e: any) {
     showToast(e.message || '清空失败');
   }
@@ -807,34 +981,65 @@ async function fetchPreview() {
 
 async function load() {
   loading.value = true;
+  // 切换店铺/视图时重置结算状态，避免上一家店的优惠券/幂等令牌串台
+  items.value = [];
+  qtyMap.value = {};
+  usableCoupons.value = [];
+  selectedCoupon.value = null;
+  couponOptOut.value = false;
+  remark.value = '';
+  dishAmount.value = 0;
+  clientToken.value = newToken();
   try {
-    await loadAddresses();
-    const cart: any = await apiCartList();
-    items.value = cart.records || [];
-    if (cart.merchantId) merchantId.value = cart.merchantId;
-    if (cart.merchantName) merchantName.value = cart.merchantName;
-    if (cart.openStatus !== undefined) openStatus.value = Number(cart.openStatus);
-    if (merchantId.value && items.value.length) {
-      // 第 1 次拉取拿到商家坐标与配送半径，再严格筛选范围内地址（绝不默认选中超距地址）
-      await fetchPreview();
-      const changed = pickBestInRangeAddress();
-      if (changed || (!selectedAddress.value && !inRange.value)) {
-        if (selectedAddress.value) {
-          await fetchPreview();
-        } else {
-          deliveryFee.value = 0;
-          distanceKm.value = null;
-          inRange.value = false;
-        }
-      }
-      await autoPickCoupon();
+    const [, allCart]: any[] = await Promise.all([loadAddresses(), apiCartList()]);
+    const groups: CartMerchantGroup[] = allCart?.groups || [];
+    cartGroups.value = groups;
+
+    // 决定目标结算店铺：有 query.merchantId 则锁定该店；否则若只有 1 家店直接进结算；多家店留在分组列表
+    let targetGroup: CartMerchantGroup | undefined;
+    if (queryMerchantId.value) {
+      merchantId.value = queryMerchantId.value;
+      targetGroup = groups.find((g) => Number(g.merchantId) === queryMerchantId.value);
+    } else if (groups.length === 1) {
+      targetGroup = groups[0];
+      merchantId.value = Number(targetGroup.merchantId);
+    } else {
+      merchantId.value = null;
+      return;
     }
+
+    if (!targetGroup || !targetGroup.items?.length) {
+      items.value = [];
+      return;
+    }
+
+    items.value = targetGroup.items;
+    merchantName.value = targetGroup.merchantName || '';
+    if (targetGroup.openStatus !== undefined) openStatus.value = Number(targetGroup.openStatus);
+
+    // 第 1 次拉取拿到商家坐标与配送半径，再严格筛选范围内地址（绝不默认选中超距地址）
+    await fetchPreview();
+    const changed = pickBestInRangeAddress();
+    if (changed || (!selectedAddress.value && !inRange.value)) {
+      if (selectedAddress.value) {
+        await fetchPreview();
+      } else {
+        deliveryFee.value = 0;
+        distanceKm.value = null;
+        inRange.value = false;
+      }
+    }
+    await autoPickCoupon();
   } catch (e: any) {
     showToast(e.message || '加载购物车失败');
   } finally {
     loading.value = false;
   }
 }
+
+watch(queryMerchantId, () => {
+  load();
+});
 
 onMounted(load);
 </script>
@@ -1244,6 +1449,114 @@ onMounted(load);
 
 .popup-actions {
   margin: var(--wm-space-4);
+}
+
+.cart-page--list {
+  padding-bottom: calc(28px + env(safe-area-inset-bottom));
+}
+
+.multi-shop-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 12px 4px;
+  padding: 9px 14px;
+  border-radius: 12px;
+  background: var(--wm-amber-bg);
+  color: var(--wm-amber-text);
+  font-size: 12.5px;
+}
+
+.group-card {
+  padding-bottom: 12px;
+}
+
+.group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 0.5px solid var(--wm-hairline);
+}
+
+.group-shop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.group-logo {
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+}
+
+.group-shop-name {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--wm-text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-clear-btn {
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  padding: 4px 8px;
+  font-size: 12.5px;
+  color: var(--wm-text-3);
+  cursor: pointer;
+}
+
+.group-clear-btn:active {
+  color: var(--wm-danger);
+}
+
+.group-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 0.5px solid var(--wm-hairline);
+}
+
+.group-summary {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.group-count {
+  font-size: 12px;
+  color: var(--wm-text-3);
+}
+
+.group-amount {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.group-gap {
+  font-size: 11.5px;
+  color: var(--wm-warning);
+}
+
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
 }
 
 .addr-edit {

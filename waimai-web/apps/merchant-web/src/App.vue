@@ -2,11 +2,9 @@
   <el-container v-if="showShell" class="apple-shell">
     <el-aside width="232px" class="apple-aside">
       <div class="brand">
-        <div class="brand-badge">
-          <el-icon :size="19"><Shop /></el-icon>
-        </div>
+        <div class="brand-badge brand-badge--svg" v-html="brandLogoSvg" aria-hidden="true"></div>
         <div class="brand-text">
-          <div class="brand-title">商户中心</div>
+          <div class="brand-title">小饿商户</div>
           <div class="brand-sub">Merchant Studio</div>
         </div>
       </div>
@@ -79,8 +77,10 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { ElNotification } from 'element-plus';
-import { hasValidSession, clearAuth, get, WsClient } from '@waimai/shared';
+import { hasValidSession, clearAuth, get, WsClient, buildBrandLogoSvg } from '@waimai/shared';
 import { apiImSessions, apiImTickets, apiMerchantOrders } from '@/api';
+
+const brandLogoSvg = buildBrandLogoSvg('merchant', 38);
 
 const router = useRouter();
 const route = useRoute();
@@ -474,5 +474,12 @@ onUnmounted(() => {
 .main-inner {
   max-width: 1440px;
   margin: 0 auto;
+}
+.brand-badge--svg {
+  background: transparent !important;
+  box-shadow: none !important;
+  width: 38px !important;
+  height: 38px !important;
+  filter: drop-shadow(0 4px 10px rgba(234, 88, 12, 0.26));
 }
 </style>

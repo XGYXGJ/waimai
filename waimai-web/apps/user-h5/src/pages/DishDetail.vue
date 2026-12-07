@@ -229,7 +229,7 @@
         type="primary"
         color="var(--wm-primary)"
         :disabled="totalCartQty <= 0 || gapToMin > 0"
-        @click="router.push('/cart')"
+        @click="router.push({ path: '/cart', query: { merchantId: String(merchantId) } })"
       >
         {{ totalCartQty <= 0 ? '未选购商品' : gapToMin > 0 ? '未达起送价' : '去结算' }}
       </van-button>
@@ -350,12 +350,8 @@ function preview(images: string[], startPosition: number) {
 
 async function loadCart() {
   try {
-    const res: any = await apiCartList();
-    if (!res?.merchantId || Number(res.merchantId) === merchantId) {
-      cartItems.value = res?.records || [];
-    } else {
-      cartItems.value = [];
-    }
+    const res: any = await apiCartList(merchantId);
+    cartItems.value = res?.records || [];
   } catch {
     /* ignore */
   }

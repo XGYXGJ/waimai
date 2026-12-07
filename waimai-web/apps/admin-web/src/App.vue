@@ -2,11 +2,9 @@
   <el-container v-if="showShell" class="apple-shell">
     <el-aside width="232px" class="apple-aside">
       <div class="brand">
-        <div class="brand-badge">
-          <el-icon :size="19"><Odometer /></el-icon>
-        </div>
+        <div class="brand-badge brand-badge--svg" v-html="brandLogoSvg" aria-hidden="true"></div>
         <div class="brand-text">
-          <div class="brand-title">平台管理</div>
+          <div class="brand-title">小饿智控</div>
           <div class="brand-sub">Admin Console</div>
         </div>
       </div>
@@ -74,7 +72,9 @@ import {
   TrendCharts, Setting, Cpu, DataAnalysis, ArrowDown, PieChart,
 } from '@element-plus/icons-vue';
 import { useRouter, useRoute } from 'vue-router';
-import { hasValidSession, clearAuth } from '@waimai/shared';
+import { hasValidSession, clearAuth, buildBrandLogoSvg } from '@waimai/shared';
+
+const brandLogoSvg = buildBrandLogoSvg('admin', 38);
 
 const router = useRouter();
 const route = useRoute();
@@ -310,5 +310,12 @@ onUnmounted(() => {
 .main-inner {
   max-width: 1440px;
   margin: 0 auto;
+}
+.brand-badge--svg {
+  background: transparent !important;
+  box-shadow: none !important;
+  width: 38px !important;
+  height: 38px !important;
+  filter: drop-shadow(0 4px 10px rgba(79, 70, 229, 0.26));
 }
 </style>

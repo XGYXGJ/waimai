@@ -139,6 +139,7 @@
                 <span class="chat-row-preview">
                   共 {{ closedSessions.length }} 条历史会话（记录已永久保存，{{ showClosed ? '点击收起' : '点击查看' }}）
                 </span>
+                <span v-if="closedUnread > 0" class="unread-dot">{{ closedUnread > 99 ? '99+' : closedUnread }}</span>
                 <van-icon :name="showClosed ? 'arrow-up' : 'arrow-down'" size="12" class="folder-chevron" />
               </div>
             </div>
@@ -246,6 +247,9 @@ const ORDER_STATUS_TEXT: Record<string, string> = {
 
 const activeSessions = computed(() => sessions.value.filter((s) => s.chatOpen !== false));
 const closedSessions = computed(() => sessions.value.filter((s) => s.chatOpen === false));
+const closedUnread = computed(() =>
+  closedSessions.value.reduce((sum, s) => sum + Number(s.unread || 0), 0),
+);
 
 const totalUnread = computed(() =>
   sessions.value.reduce((sum, s) => sum + Number(s.unread || 0), 0),
@@ -342,13 +346,14 @@ async function loadAll() {
   try {
     const [sessRes, orderRes, ticketRes, couponRes, aiRes] = await Promise.allSettled([
       apiImSessions(),
-      apiMyOrders({ page: 1, size: 10 }),
+      apiMyOrders(undefined, 1, 10),
       apiImTickets(),
       apiMyCoupons(),
       apiAiHistory(2),
     ]);
     if (sessRes.status === 'fulfilled') {
       sessions.value = Array.isArray(sessRes.value) ? sessRes.value : [];
+      if (closedUnread.value > 0) showClosed.value = true;
     }
     if (orderRes.status === 'fulfilled') {
       const ov: any = orderRes.value;

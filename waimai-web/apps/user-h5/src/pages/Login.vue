@@ -2,9 +2,9 @@
   <div class="login-page">
     <!-- 品牌区：logo + 标语 -->
     <section class="card brand">
-      <div class="brand-logo" aria-hidden="true">饿</div>
+      <div class="brand-logo" v-html="brandLogoSvg" aria-hidden="true"></div>
       <h1 class="brand-name">小饿外卖</h1>
-      <p class="brand-desc">多端智能外卖点餐平台</p>
+      <p class="brand-desc">AI 智选 · 多端智能外卖点餐平台</p>
     </section>
 
     <!-- 登录表单 -->
@@ -39,8 +39,10 @@
 import { ref } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { showToast } from 'vant';
-import { setAuth } from '@waimai/shared';
+import { setAuth, buildBrandLogoSvg } from '@waimai/shared';
 import { apiLogin, apiRegister } from '@/api';
+
+const brandLogoSvg = buildBrandLogoSvg('user', 72);
 
 const router = useRouter();
 const route = useRoute();
@@ -117,16 +119,14 @@ async function onRegister() {
 
 .brand-logo {
   width: 64px;
-  height: 64px;
+  width: 72px;
+  height: 72px;
   display: grid;
   place-items: center;
   margin: 0 auto var(--wm-space-3);
-  border-radius: var(--wm-radius-xl);
-  background: var(--wm-primary);
-  color: #fff;
-  font-size: var(--wm-font-2xl);
-  font-weight: 600;
-  box-shadow: var(--wm-shadow-primary);
+  border-radius: 18px;
+  background: transparent;
+  filter: drop-shadow(0 8px 18px rgba(255, 59, 68, 0.28));
 }
 
 .brand-name {

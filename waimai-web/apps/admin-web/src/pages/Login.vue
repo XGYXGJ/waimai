@@ -2,10 +2,8 @@
   <div class="login-wrap">
     <div class="login-card">
       <div class="login-brand">
-        <div class="brand-icon">
-          <el-icon :size="26"><Odometer /></el-icon>
-        </div>
-        <h2>平台管理后台</h2>
+        <div class="brand-icon brand-icon--svg" v-html="brandLogoSvg" aria-hidden="true"></div>
+        <h2>小饿平台管理后台</h2>
         <p class="subtitle">使用管理员账号登录运营控制台</p>
       </div>
 
@@ -37,8 +35,10 @@ import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { Odometer } from '@element-plus/icons-vue';
-import { setAuth } from '@waimai/shared';
+import { setAuth, buildBrandLogoSvg } from '@waimai/shared';
 import { apiLogin } from '@/api';
+
+const brandLogoSvg = buildBrandLogoSvg('admin', 64);
 
 const router = useRouter();
 const phone = ref('');
@@ -127,5 +127,12 @@ h2 {
   font-size: 15px;
   font-weight: 600 !important;
   box-shadow: 0 6px 16px rgba(0, 122, 255, 0.24);
+}
+.brand-icon--svg {
+  width: 64px !important;
+  height: 64px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 8px 18px rgba(79, 70, 229, 0.28));
 }
 </style>

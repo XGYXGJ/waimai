@@ -88,13 +88,14 @@ public class RiderController {
     }
 
     /**
-     * 查询订单的骑行路线点（接单时后端异步调高德规划，存入 Redis）。
-     * 骑手端模拟骑行优先使用后端路线，取不到时降级为前端直线插值。
-     * 用户端追踪页也可调此接口获取路线轨迹。
+     * 查询订单的骑行路线点与分段路径规划（支持传入骑手实时坐标）。
+     * 骑手端地图用它绘制「骑手→商家」「商家→客户」或「骑手→客户」路线并展示预计距离与耗时。
      */
     @RequireRole({"RIDER", "USER"})
     @GetMapping("/order/{id}/route")
-    public R<Map<String, Object>> route(@PathVariable Long id) {
-        return R.ok(riderService.getRoute(id));
+    public R<Map<String, Object>> route(@PathVariable Long id,
+                                        @RequestParam(required = false) Double fromLng,
+                                        @RequestParam(required = false) Double fromLat) {
+        return R.ok(riderService.getRoute(id, fromLng, fromLat));
     }
 }

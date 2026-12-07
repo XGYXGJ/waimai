@@ -60,6 +60,13 @@ public class AmapClient {
         }
     }
 
+    /** 骑行路径规划结果（路线点 + 总距离米 + 预计耗时秒） */
+    public record BikingPlan(List<double[]> points, int distanceMeters, int durationSeconds) {
+        public boolean isEmpty() {
+            return points == null || points.isEmpty();
+        }
+    }
+
     /**
      * 骑行路径规划：起终点坐标 → 有序路线点列表。
      *
@@ -69,8 +76,14 @@ public class AmapClient {
      * @return 路线点列表（每项 double[]{lng,lat}），失败返回空列表
      */
     public List<double[]> bikingRoute(double fromLng, double fromLat, double toLng, double toLat) {
+        BikingPlan plan = bikingRouteDetail(fromLng, fromLat, toLng, toLat);
+        return plan == null ? List.of() : plan.points();
+    }
+
+    /** 骑行路径规划详情（包含总里程与预计用时），失败返回 null */
+    public BikingPlan bikingRouteDetail(double fromLng, double fromLat, double toLng, double toLat) {
         String key = webKey();
-        if (key == null) return List.of();
+        if (key == null) return null;
         try {
             String origin      = fromLng + "," + fromLat;
             String destination = toLng   + "," + toLat;
@@ -84,11 +97,15 @@ public class AmapClient {
             // v4 接口：errcode 0 表示成功
             if (root.path("errcode").asInt(-1) != 0) {
                 log.warn("[Amap] bikingRoute 失败 errmsg={}", root.path("errmsg").asText());
-                return List.of();
+                return null;
             }
+            JsonNode firstPath = root.path("data").path("paths").path(0);
+            if (firstPath == null || firstPath.isMissingNode()) return null;
+            int distance = firstPath.path("distance").asInt(0);
+            int duration = firstPath.path("duration").asInt(0);
             List<double[]> points = new ArrayList<>();
-            JsonNode steps = root.path("data").path("paths").path(0).path("steps");
-            if (steps == null || !steps.isArray()) return List.of();
+            JsonNode steps = firstPath.path("steps");
+            if (steps == null || !steps.isArray()) return null;
             for (JsonNode step : steps) {
                 String polyline = step.path("polyline").asText("");
                 for (String pair : polyline.split(";")) {
@@ -98,10 +115,11 @@ public class AmapClient {
                     }
                 }
             }
-            return points;
+            if (points.isEmpty()) return null;
+            return new BikingPlan(points, distance, duration);
         } catch (Exception e) {
             log.warn("[Amap] bikingRoute 异常 from={},{} to={},{}: {}", fromLng, fromLat, toLng, toLat, e.getMessage());
-            return List.of();
+            return null;
         }
     }
 

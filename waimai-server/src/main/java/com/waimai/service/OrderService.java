@@ -38,6 +38,10 @@ import java.util.*;
 public class OrderService {
 
     public static final String[] VALID_FINAL = {"DELIVERED", "CANCELLED", "REFUNDED"};
+    /** 支付后待接单超时自动取消退款阈值（分钟） */
+    public static final int ORDER_ACCEPT_TIMEOUT_MINUTES = 30;
+    /** 「进行中」订单包含的全部履约中状态 */
+    public static final List<String> IN_PROGRESS_STATUSES = List.of("PAID", "ACCEPTED", "WAITING_PICKUP", "DELIVERING");
 
     private final OrdersMapper ordersMapper;
     private final OrderItemMapper orderItemMapper;
@@ -50,11 +54,14 @@ public class OrderService {
     private final PaymentMapper paymentMapper;
     private final UserBehaviorMapper behaviorMapper;
     private final ReviewMapper reviewMapper;
+    private final ChatSessionMapper chatSessionMapper;
+    private final ChatMessageMapper chatMessageMapper;
     private final CartService cartService;
     private final CouponService couponService;
     private final UserService userService;
     private final PricingService pricingService;
     private final NotificationService notificationService;
+    private final ImService imService;
     private final WsPusher wsPusher;
     private final OrderNoUtil orderNoUtil;
     private final PaymentClient paymentClient;
@@ -459,6 +466,73 @@ public class OrderService {
         log.info("order {} auto cancelled by timeout", orderId);
     }
 
+    /**
+     * 定时任务：支付后「待接单（PAID）」持续超过 {@value #ORDER_ACCEPT_TIMEOUT_MINUTES} 分钟无人接单，
+     * 自动取消并全额原路退款，同时在客服处（AI 客服 + IM 订单消息）发送退款提示。
+     */
+    @Transactional
+    public void cancelOnAcceptTimeout(Long orderId) {
+        Orders order = ordersMapper.selectById(orderId);
+        if (order == null || !"PAID".equals(order.getStatus())) return;
+        if (!transit(orderId, "PAID", "REFUNDED", "SYSTEM")) return;
+
+        String reason = "商家超过" + ORDER_ACCEPT_TIMEOUT_MINUTES + "分钟未接单，系统自动取消并退款";
+        markCancel(orderId, reason, "SYSTEM");
+        markPaymentRefunded(orderId);
+        rollback(order);
+
+        Merchant m = merchantMapper.selectById(order.getMerchantId());
+        String shopName = (m != null && m.getShopName() != null && !m.getShopName().isBlank())
+                ? m.getShopName() : "商家";
+        String payAmt = order.getPayAmount() == null
+                ? "0.00"
+                : order.getPayAmount().setScale(2, RoundingMode.HALF_UP).toPlainString();
+
+        String csMessage = "很抱歉，您在「" + shopName + "」的订单（订单号：" + order.getOrderNo()
+                + "，实付 ¥" + payAmt + "）因待接单超过 " + ORDER_ACCEPT_TIMEOUT_MINUTES
+                + " 分钟商家仍未接单，系统已自动取消并为您原路全额退款，请留意支付账户到账通知。如有疑问可随时联系客服处理~";
+
+        wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "PAID", "REFUNDED");
+        notificationService.notify(order.getUserId(), "ORDER_STATUS", "超时未接单已自动退款", csMessage);
+        if (m != null && m.getUserId() != null) {
+            notificationService.notify(m.getUserId(), "ORDER_STATUS", "订单超时未接单已取消",
+                    "订单 " + order.getOrderNo() + " 超过 " + ORDER_ACCEPT_TIMEOUT_MINUTES + " 分钟未接单，系统已自动取消并退款");
+        }
+
+        // 在客服处推送提示：同时写入 AI 智能客服会话与 IM 消息中心（后者会实时点亮底部「客服」红点）
+        try {
+            pushAiServiceMessage(order.getUserId(), csMessage);
+        } catch (Exception e) {
+            log.warn("order {} accept-timeout ai chat push failed: {}", orderId, e.getMessage());
+        }
+        try {
+            imService.pushSystemOrderNotice(order, csMessage);
+        } catch (Exception e) {
+            log.warn("order {} accept-timeout im push failed: {}", orderId, e.getMessage());
+        }
+        log.info("order {} auto refunded due to merchant accept timeout ({}m)", orderId, ORDER_ACCEPT_TIMEOUT_MINUTES);
+    }
+
+    /** 向用户的 AI 智能客服持久化记录中追加一条客服提示消息 */
+    private void pushAiServiceMessage(Long userId, String content) {
+        List<ChatSession> list = chatSessionMapper.selectList(
+                new QueryWrapper<ChatSession>().eq("user_id", userId).orderByDesc("created_at").last("limit 1"));
+        ChatSession session;
+        if (!list.isEmpty()) {
+            session = list.get(0);
+        } else {
+            session = new ChatSession();
+            session.setUserId(userId);
+            session.setTitle("在线客服");
+            chatSessionMapper.insert(session);
+        }
+        ChatMessage am = new ChatMessage();
+        am.setSessionId(session.getId());
+        am.setRole("assistant");
+        am.setContent(content);
+        chatMessageMapper.insert(am);
+    }
+
     /* ================= 商户侧 ================= */
 
     @Transactional
@@ -503,9 +577,22 @@ public class OrderService {
     /* ================= 查询 ================= */
 
     public Map<String, Object> myOrders(Long userId, String status, int page, int size) {
-        QueryWrapper<Orders> qw = new QueryWrapper<Orders>().eq("user_id", userId)
-                .eq(status != null && !status.isBlank(), "status", status)
-                .orderByDesc("created_at");
+        QueryWrapper<Orders> qw = new QueryWrapper<Orders>().eq("user_id", userId);
+        if (status != null && !status.isBlank()) {
+            String s = status.trim();
+            if ("IN_PROGRESS".equalsIgnoreCase(s)) {
+                qw.in("status", IN_PROGRESS_STATUSES);
+            } else if (s.contains(",")) {
+                List<String> list = Arrays.stream(s.split(","))
+                        .map(String::trim)
+                        .filter(x -> !x.isEmpty())
+                        .toList();
+                if (!list.isEmpty()) qw.in("status", list);
+            } else {
+                qw.eq("status", s);
+            }
+        }
+        qw.orderByDesc("created_at");
         return pageWithDetail(qw, page, size);
     }
 
@@ -562,7 +649,17 @@ public class OrderService {
         vo.put("statusLogs", statusLogMapper.selectList(
                 new QueryWrapper<OrderStatusLog>().eq("order_id", orderId).orderByAsc("created_at")));
         Merchant m = merchantMapper.selectById(order.getMerchantId());
-        if (m != null) vo.put("merchantName", m.getShopName());
+        if (m != null) {
+            vo.put("merchantName", m.getShopName());
+            Map<String, Object> mm = new LinkedHashMap<>();
+            mm.put("id", m.getId());
+            mm.put("shopName", m.getShopName());
+            mm.put("phone", m.getPhone());
+            mm.put("address", m.getAddress());
+            mm.put("lng", m.getLng());
+            mm.put("lat", m.getLat());
+            vo.put("merchant", mm);
+        }
         // 快照可能是空（历史数据/异常写入），fromJson(null) 会直接 NPE
         vo.put("address", order.getAddressSnapshot() == null || order.getAddressSnapshot().isBlank()
                 ? null : JsonUtil.fromJson(order.getAddressSnapshot(), Map.class));
@@ -572,6 +669,7 @@ public class OrderService {
                 Map<String, Object> rm = new LinkedHashMap<>();
                 rm.put("realName", r.getRealName());
                 rm.put("phone", r.getPhone());
+                rm.put("vehicle", r.getVehicle());
                 vo.put("rider", rm);
             }
         }

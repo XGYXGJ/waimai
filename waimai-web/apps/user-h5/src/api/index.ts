@@ -32,11 +32,35 @@ export const apiHallWinners = () => get('/merchant/hall/winners');
 export const apiAdClick = (campaignId: number, position?: number) =>
   post('/common/ad-click', null, { params: { campaignId, position } });
 
-// 购物车
-export const apiCartList = () => get<{ records: CartItem[]; merchantId?: number; deliveryFee?: number; packageFee?: number }>('/cart');
+// 购物车（支持按店铺隔离查询/清空；不传 merchantId 时返回全量与按店分组 groups）
+export interface CartMerchantGroup {
+  merchantId: number;
+  merchantName: string;
+  logo?: string | null;
+  openStatus: number;
+  minOrderAmount: number;
+  deliveryFee: number;
+  packageFee: number;
+  totalQty: number;
+  dishAmount: number;
+  items: CartItem[];
+}
+export const apiCartList = (merchantId?: number) =>
+  get<{
+    records: CartItem[];
+    groups?: CartMerchantGroup[];
+    totalCount?: number;
+    merchantId?: number;
+    merchantName?: string;
+    openStatus?: number;
+    minOrderAmount?: number;
+    deliveryFee?: number;
+    packageFee?: number;
+  }>('/cart', merchantId ? { merchantId } : {});
 export const apiCartAdd = (dishId: number, quantity = 1) => post('/cart/add', null, { params: { dishId, quantity } });
 export const apiCartUpdate = (dishId: number, quantity: number) => post('/cart/update', null, { params: { dishId, quantity } });
-export const apiCartClear = () => del('/cart/clear');
+export const apiCartClear = (merchantId?: number) =>
+  del('/cart/clear', merchantId ? { params: { merchantId } } : undefined);
 
 // 订单
 // 配送费按「商家 → 收货地址」的距离动态计算，所以传 addressId 才能拿到真实配送费

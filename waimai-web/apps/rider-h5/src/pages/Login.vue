@@ -1,9 +1,7 @@
 <template>
   <div class="login-wrap">
     <div class="brand-head">
-      <div class="brand-icon">
-        <van-icon name="logistics" size="30" />
-      </div>
+      <div class="brand-icon" v-html="brandLogoSvg" aria-hidden="true"></div>
       <h1 class="brand-title">小饿骑手</h1>
       <p class="brand-sub">智能派单 · 实时导航 · 即时结算</p>
     </div>
@@ -38,8 +36,10 @@
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast } from 'vant';
-import { setAuth } from '@waimai/shared';
+import { setAuth, buildBrandLogoSvg } from '@waimai/shared';
 import { apiLogin, apiRegister } from '@/api';
+
+const brandLogoSvg = buildBrandLogoSvg('rider', 68);
 
 const router = useRouter();
 const phone = ref('');
@@ -104,14 +104,13 @@ async function register() {
 }
 
 .brand-icon {
-  width: 64px;
-  height: 64px;
+  width: 68px;
+  height: 68px;
   border-radius: 18px;
-  background: linear-gradient(145deg, var(--rider-primary-light) 0%, var(--rider-primary) 100%);
-  color: #fff;
+  background: transparent;
   display: grid;
   place-items: center;
-  box-shadow: var(--rider-shadow-primary);
+  filter: drop-shadow(0 8px 18px rgba(37, 99, 235, 0.28));
   margin-bottom: 14px;
 }
 
