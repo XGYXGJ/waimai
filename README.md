@@ -1,194 +1,271 @@
-# 基于 Spring Boot 与 Vue 的智能外卖点餐平台
+<div align="center">
 
-> 本科毕业论文（设计）配套工程 —— 覆盖 **用户端 / 骑手端 / 商户端 / 管理端** 四端实时协同，融合 **多路召回个性化推荐、竞价排名与流量归因、大模型 Function Calling 智能客服与多级降级** 的全栈外卖点餐平台。
+<img src="waimai-web/apps/user-h5/public/favicon.svg" alt="小饿外卖 Logo" width="88" height="88" />
 
-![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.2.5-6DB33F?style=flat-square&logo=springboot&logoColor=white)
-![Java](https://img.shields.io/badge/Java-17%2F21-ED8B00?style=flat-square&logo=openjdk&logoColor=white)
-![Vue 3](https://img.shields.io/badge/Vue-3.4-4FC08D?style=flat-square&logo=vue.js&logoColor=white)
-![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1?style=flat-square&logo=mysql&logoColor=white)
-![Redis](https://img.shields.io/badge/Redis-7-DC382D?style=flat-square&logo=redis&logoColor=white)
-![RabbitMQ](https://img.shields.io/badge/RabbitMQ-3.12-FF6600?style=flat-square&logo=rabbitmq&logoColor=white)
+# 小饿外卖 · XiaoE Delivery
+
+**全链路四端协同 · 多路召回推荐 · AI Function Calling 智能外卖点餐平台**
+
+<p>
+  <a href="https://github.com/XGYXGJ/waimai/stargazers"><img src="https://img.shields.io/github/stars/XGYXGJ/waimai?style=flat-square&logo=github&color=ff5722" alt="GitHub Stars" /></a>
+  <a href="https://github.com/XGYXGJ/waimai/network/members"><img src="https://img.shields.io/github/forks/XGYXGJ/waimai?style=flat-square&logo=github&color=2563eb" alt="GitHub Forks" /></a>
+  <a href="https://github.com/XGYXGJ/waimai/commits/master"><img src="https://img.shields.io/github/last-commit/XGYXGJ/waimai?style=flat-square&logo=git&color=16a34a" alt="Last Commit" /></a>
+  <img src="https://img.shields.io/badge/Java-17%2F21-ED8B00?style=flat-square&logo=openjdk&logoColor=white" alt="Java 17/21" />
+  <img src="https://img.shields.io/badge/Spring%20Boot-3.2.5-6DB33F?style=flat-square&logo=springboot&logoColor=white" alt="Spring Boot 3.2.5" />
+  <img src="https://img.shields.io/badge/Vue-3.4-4FC08D?style=flat-square&logo=vuedotjs&logoColor=white" alt="Vue 3.4" />
+  <img src="https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
+</p>
+
+<p>
+  <img src="https://img.shields.io/badge/MySQL-8.0-4479A1?style=flat-square&logo=mysql&logoColor=white" alt="MySQL 8.0" />
+  <img src="https://img.shields.io/badge/Redis-7-DC382D?style=flat-square&logo=redis&logoColor=white" alt="Redis 7" />
+  <img src="https://img.shields.io/badge/RabbitMQ-3.12-FF6600?style=flat-square&logo=rabbitmq&logoColor=white" alt="RabbitMQ 3.12" />
+  <img src="https://img.shields.io/badge/AMap-JS%20API%202.0-0091FF?style=flat-square&logo=googlemaps&logoColor=white" alt="AMap 2.0" />
+  <img src="https://img.shields.io/badge/Storage-Aliyun%20OSS%20%2B%20Local-FF6A00?style=flat-square&logo=alibabacloud&logoColor=white" alt="OSS Hybrid Storage" />
+</p>
+
+<p>
+  <a href="#-四端应用全景">四端全景</a> ·
+  <a href="#-核心亮点">核心亮点</a> ·
+  <a href="#-系统架构与状态机">系统架构</a> ·
+  <a href="#-实测性能与实验数据">实测数据</a> ·
+  <a href="#-快速开始">快速开始</a> ·
+  <a href="#-文档导航">文档中心</a>
+</p>
+
+</div>
 
 ---
 
-## 一、项目背景与设计目标
-
-围绕外卖点餐场景中**多角色状态实时同步、高并发库存一致性、推荐冷启动、竞价排名可解释性、计价分账口径统一及大模型服务连续性**等核心问题，本项目采用前后端分离与模块化架构，构建了一套结构清晰、可复用、可演示运行的四端外卖平台：
-
-- **四端统一契约与 Apple 视觉体系**：用户端 H5（暖橙）、骑手端 H5（系统绿）、商户端 Web（暖橙 macOS 风格）、管理端 Web（系统蓝 macOS 风格），共用一套 REST + WebSocket 接口契约与 JWT 角色鉴权。
-- **核心交易高可靠**：订单严格状态机流转、Redis + Lua 原子库存扣减与异常回补、订单幂等令牌（`client_token`）、RabbitMQ 延迟队列 + 定时扫描双保险超时自动取消、计价与分账费率下单快照落库。
-- **智能推荐与营销闭环**：HOT / ItemCF / UserCF / Tag+Geo 四路召回与 CTR、竞价权重融合排序；支持关键词 CPC 竞价与「本周星选」周榜竞价，并配套**全链路店铺流量与转化分析面板**（曝光 → 进店渠道分布 → 加购 → 下单购买率 → 菜品购买率与竞价 ROI）。
-- **原生 Java AI 引擎与工具闭环**：内置多模型池三级降级（免费池 / OpenAI 兼容 / 本地 Ollama + 冷却熔断），集成 `waimai-ai-tool` 12 个业务工具与动态卡片渲染、高危操作二次确认、推荐理由生成、评论异步情感分析与销量预测。
+> **小饿外卖** 是一套基于 **Spring Boot 3 + Vue 3 Monorepo** 构建的全栈即时配送外卖平台。项目打通了 **用户端 H5、骑手端 H5、商户端 Web、管理端 Web** 四端实时协同，并深度整合 **高并发库存防超卖、多路召回个性化推荐、CPC 竞价与全链路流量归因、高德分段骑行路径规划、三方实时 IM、可插拔 OSS 混合存储** 以及 **纯 Java 原生多模型 AI 引擎（12 个 Function Calling 业务工具 + 三级降级熔断）**。
 
 ---
 
-## 二、系统架构
+## 📱 四端应用全景
+
+四端统一采用 Apple 设计语言与独立品牌 SVG 图标体系，共享 `@waimai/shared` 请求封装、JWT 双令牌静默续期与 WebSocket 实时通道：
+
+| <img src="waimai-web/apps/user-h5/public/favicon.svg" width="36" /><br/>用户端 H5 | <img src="waimai-web/apps/rider-h5/public/favicon.svg" width="36" /><br/>骑手端 H5 | <img src="waimai-web/apps/merchant-web/public/favicon.svg" width="36" /><br/>商户端 Web | <img src="waimai-web/apps/admin-web/public/favicon.svg" width="36" /><br/>管理端 Web |
+| :---: | :---: | :---: | :---: |
+| **小饿外卖** (`:5173`) | **小饿骑手** (`:5174`) | **小饿商户** (`:5175`) | **小饿智控** (`:5176`) |
+| Vant 4 · 暖橙主题 | Vant 4 · 极速绿/蓝主题 | Element Plus · macOS 风格 | Element Plus · 系统蓝控制台 |
+| 定位选址 · 附近筛选 · 商品富详情<br/>多店独立购物车 · 领券大厅<br/>扫码收银台 · 骑手实时追踪<br/>AI 智能客服 · 三方 IM 与售后 | 首页定位确认与地图选点<br/>隐私脱敏抢单大厅 & 可展开备注<br/>本人/商家/客户三方信息卡<br/>高德分段骑行路线 & 模拟骑行 | 实时来单语音/弹窗与接单出餐<br/>菜品富详情/多图/套餐抽屉编辑<br/>关键词 CPC 竞价 & 星选周榜<br/>流量归因面板 & ECharts 销量预测 | 经营数据大屏 & 商家/骑手审核<br/>评价治理与 AI 情感筛选<br/>AI 模型池拖拽排序 & 探活熔断<br/>三方分账结算 & OSS 同步管理 |
+| 演示号 `13800000001` / `123456` | 演示号 `13800000003` / `123456` | 演示号 `13800000002` / `123456` | 演示号 `admin` / `admin123` |
+
+---
+
+## ✨ 核心亮点
+
+### 🛒 1. 高可靠交易与多店独立购物车
+- **多店独立购物车**：基于 Redis Hash 按 `merchantId` 隔离存储与分组，支持跨店自由加购、按店分组结算与单店清空，互不干扰。
+- **动态计价与超距拦截**：按「商家 → 收货地址」真实距离计算配送费（起步费 + 超距计价 + 15 元默认封顶），超配送范围地址自动禁选并引导切换最近可用地址。
+- **高并发防超卖与三层幂等**：下单通过 **Redis + Lua** 原子扣库存（异常自动回补 + 定时 DB 对账）；`client_token` 结合 Redis 占位锁 + 前置反查 + MySQL 唯一索引杜绝重复下单。
+- **双超时自动闭环**：
+  - **15 分钟未支付自动取消**：RabbitMQ 延迟死信队列 + 每分钟定时扫描双保险；
+  - **30 分钟待接单自动取消退款**：每分钟定时扫描 `PAID` 超时订单，原子流转至 `REFUNDED` 原路全额退款、回补库存与优惠券，并同步在 **AI 客服 + IM 消息中心** 发送提醒点亮红点。
+
+### 🛵 2. 骑手端全流程履约与高德分段路径规划
+- **首页定位确认**：骑手端首页内置类似用户端的定位胶囊与独立 `/location` 选点页，一键刷新 GPS / 逆地理编码并同步服务端按距离推荐附近商家。
+- **抢单隐私保护**：抢单大厅接口层脱敏隐藏客户姓名、手机号与具体地址，仅展示取餐商家地址、里程与可点击展开的美观备注条；接单后解锁三方完整信息与一键拨号。
+- **高德分段骑行路线**：配送地图同屏标注 **骑手本人（蓝）/ 取餐商家（橙）/ 收餐顾客（绿）** 三方气泡，自动调用高德 v4 骑行接口绘制 `AMap.Polyline` 分段路线（待取餐画「骑手→商家」实线 +「商家→顾客」虚线；取餐后切换「骑手→顾客」主路线），实时显示里程与预计骑行分钟数（无 Key 自动降级直线预估）。
+- **低延迟 WebSocket 推送**：骑手位置上报到用户端 WebSocket 推送平均延迟 **57.8 ms**，轨迹冷热分层（Redis ZSet 实时缓存 + MySQL 归档）。
+
+### 🎯 3. 四路召回推荐、竞价排名与流量归因
+- **多路召回 + 融合精排**：并行融合 `HOT`、`ItemCF`、`UserCF`、`Tag + Geo` 四路召回，结合质量分、实时 CTR 与竞价权重精排，单店限流防刷屏；新用户通过口味问卷冷启动将标签命中率由 25% 提升至 **100%**。
+- **双模式竞价营销**：支持搜索关键词 CPC 竞价（`eCPM = 出价 × 质量分`）与「本周星选」周榜竞价大厅（价高者得 + 周一自动归档）。
+- **全链路店铺流量归因**：`shop_traffic_event` 追踪店外曝光 → 进店渠道（首页/星选/搜索/广告/推荐/AI）→ 加购 → 下单转化，商户端与管理端直观查看进店购买率、菜品转化率与竞价 ROI。
+
+### 🤖 4. 纯 Java 原生 AI 引擎与 12 个业务工具
+- **进程内 Function Calling 闭环**：独立模块 `waimai-ai-tool` 内置 12 个业务工具（查单、列表、取消、申请退款、催单、追骑手、查支付/重试支付、搜商家、查菜单、查改地址），支持动态交互卡片渲染、高危操作二次确认、Markdown 回复与聊天记录持久化。
+- **模型池动态治理与三级降级**：支持在管理端动态配置 DeepSeek / OpenAI 兼容端点 / 本地 Ollama、拖拽调整优先级与一键探活；单节点故障自动触发 **60s 冷却熔断** 无缝切备用模型，全池不可用时毫秒级回退兜底话术，保证点餐主链路零阻塞。
+- **智能经营辅助**：集成 **Holt 阻尼双指数平滑** 销量预测（ECharts 可视化，MAE 较旧基线降低 **68.1%**）与评价异步情感分析。
+
+### 💬 5. 三方实时 IM、可插拔存储与极速开发体验
+- **用户-商家-骑手三方频道**：支持文本、图片、订单卡片与售后工单流转，支付后至送达后 15 天内可随时沟通，历史记录永久保存。
+- **可插拔对象存储**：通过 `ObjectStorageProvider` 抽象默认支持阿里云 OSS 优先 + 本地 `uploads/` 双写兜底，配套前端全局图片裂图兜底与管理端一键同步。
+- **一键式本地开发**：启动 `WaimaiApplication` 自动前置拉起 Docker `redis` / `rabbitmq`、执行 `SchemaInitializer` 增量建表校验、初始化演示数据并自动启动四端 Vite Dev Server。
+
+---
+
+## 📐 系统架构与状态机
+
+### 系统分层架构
 
 ```mermaid
 flowchart TB
-    subgraph Clients["前端展示层（Vue 3 + TypeScript Monorepo）"]
-        U["用户端 H5 (:5173)<br/>Vant 4 · 点餐/推荐/AI客服/追踪"]
-        R["骑手端 H5 (:5174)<br/>Vant 4 · 抢单/配送/定位/沟通"]
-        M["商户端 Web (:5175)<br/>Element Plus · 经营/竞价/流量/售后"]
-        A["管理端 Web (:5176)<br/>Element Plus · 大屏/审核/结算/AI模型池"]
+    subgraph Clients["前端展示层 · Vue 3 + TypeScript Monorepo (npm workspaces)"]
+        direction LR
+        U["用户端 H5 :5173<br/>Vant 4 · 点餐/多店购物车/AI客服/追踪"]
+        R["骑手端 H5 :5174<br/>Vant 4 · 定位/脱敏抢单/分段路径/三方IM"]
+        M["商户端 Web :5175<br/>Element Plus · 接单/商品富详情/竞价/流量"]
+        A["管理端 Web :5176<br/>Element Plus · 大屏/审核/结算/AI模型池/OSS"]
     end
 
-    subgraph Server["后端业务与智能服务层（Spring Boot 3）"]
-        API["REST API & WebSocket 实时推送<br/>JWT 鉴权 · 角色隔离 · 限流"]
-        BIZ["核心业务域<br/>订单状态机 · 模拟支付 · 计价分账 · 配送轨迹 · 流量归因"]
-        REC["推荐与营销引擎<br/>四路召回 · 融合精排 · 竞价排名 · 竞价大厅"]
-        AI["内置 Java AI 引擎 + waimai-ai-tool<br/>模型池三级降级 · Function Calling · 情感分析 · 销量预测"]
+    subgraph Server["后端服务层 · Spring Boot 3.2.5 (Java 17/21)"]
+        direction TB
+        GW["接入与实时通信层<br/>REST API · WebSocket 推送 · JWT 双令牌 · @RequireRole · IP 限流"]
+        subgraph Domain["核心领域模块"]
+            direction LR
+            BIZ["交易与履约域<br/>多店购物车 · 订单状态机<br/>模拟支付 · 计价分账 · 三方IM"]
+            REC["推荐与营销域<br/>四路召回 · 融合精排<br/>CPC 竞价 · 星选大厅 · 流量归因"]
+            AI["原生 Java AI 引擎<br/>waimai-ai-tool (12 工具)<br/>模型池三级降级 · 情感分析 · Holt 预测"]
+        end
+        GW --> BIZ & REC & AI
     end
 
-    subgraph Infra["数据与基础设施层"]
-        MYSQL[("MySQL 8.0<br/>核心业务与快照数据")]
-        REDIS[("Redis 7<br/>Lua库存 · 画像/CF · 轨迹ZSet · 配额")]
-        MQ[("RabbitMQ 3.12<br/>15分钟订单超时延迟队列")]
-        AMAP["高德地图开放平台<br/>地图展示 · 定位与轨迹"]
+    subgraph Infra["数据与外部服务层"]
+        direction LR
+        MYSQL[("MySQL 8.0<br/>业务数据 & 分账快照")]
+        REDIS[("Redis 7<br/>Lua库存 · 购物车 · CF/画像 · 轨迹")]
+        MQ[("RabbitMQ 3.12<br/>15min 未支付死信队列")]
+        EXT["外部开放能力<br/>高德地图 2.0 · 阿里云 OSS · LLM API / Ollama"]
     end
 
-    Clients -->|HTTP / WebSocket| API
-    API --> BIZ
-    API --> REC
-    API --> AI
-    BIZ --> MYSQL
-    BIZ --> REDIS
-    BIZ --> MQ
-    REC --> MYSQL
-    REC --> REDIS
-    AI --> MYSQL
-    AI --> REDIS
-    BIZ -.-> AMAP
+    Clients -->|HTTP / WebSocket| GW
+    BIZ --> MYSQL & REDIS & MQ
+    REC --> MYSQL & REDIS
+    AI --> MYSQL & REDIS
+    BIZ & AI -.-> EXT
 ```
 
-> **架构演进说明**：开题初期曾规划由独立 Python（FastAPI）服务承担大模型封装与离线协同过滤；在工程深化阶段，为消除跨语言网络回环、简化一键部署并实现 AI 工具调用与用户 JWT 权限的进程内安全闭环，已将大模型网关、模型池降级、Function Calling 编排与 UserCF 批处理统一重构为**纯 Java 原生引擎**（`waimai-ai-tool` + `com.waimai.ai.engine`）。
+### 订单全生命周期状态机
 
----
-
-## 三、八大功能模块一览
-
-| 编号 | 功能模块（对照开题报告） | 核心实现内容 | 对应端 |
-|---|---|---|---|
-| 1 | **账号与权限模块** | 用户/商户/骑手/管理员注册登录、JWT 双令牌刷新、30 天免登录、IP 限流、`@RequireRole` / `@PublicApi` 鉴权、收货地址管理 | 四端 |
-| 2 | **商家与菜品模块** | 商家入驻审核、店铺信息与配送范围维护、菜品分类与 CRUD、上下架、划线价折扣、库存管理 | 商户端 / 管理端 |
-| 3 | **购物车与订单模块** | 购物车校验、距离动态计价预览、优惠券抵扣、`client_token` 幂等下单、模拟扫码收银台与回调支付、订单状态机、15 分钟超时自动取消 | 用户端 / 商户端 |
-| 4 | **配送与定位模块** | 骑手抢单/取餐/送达、WebSocket 实时位置推送、Redis ZSet 轨迹缓存与 MySQL 冷热归档、模拟骑行、地图弹性分级（L1/L2/L3） | 骑手端 / 用户端 |
-| 5 | **推荐与营销模块** | HOT / ItemCF / UserCF / Tag+Geo 四路召回、质量/CTR/竞价权重融合排序、冷启动口味偏好设置、领券大厅、关键词 CPC 竞价与「本周星选」竞价大厅 | 用户端 / 商户端 / 管理端 |
-| 6 | **AI 智能服务模块** | 进程内 Function Calling 智能客服（12 业务工具 + 动态交互卡片 + 二次确认）、推荐理由生成、评论异步情感分析、销量预测、模型池动态管理与三级降级 | 用户端 / 商户端 / 管理端 |
-| 7 | **评价与互动模块** | 订单评价与 DFA 敏感词过滤、商家回复、收藏夹、用户-商家-骑手三方实时 IM 会话、售后工单流转 | 用户端 / 商户端 / 骑手端 |
-| 8 | **运营与结算模块** | 商户/骑手审核、评价治理、动态系统参数（`sys_config`）、平台/商家/骑手三方收入结算、经营数据大屏、推荐监控、**全链路店铺流量与转化分析面板** | 管理端 / 商户端 |
-
----
-
-## 四、关键技术问题与解决方案
-
-1. **订单状态机与库存一致性**
-   - 订单通过严格状态机迁移（`PENDING_PAYMENT → PAID → ACCEPTED → WAITING_PICKUP → DELIVERING → DELIVERED` / `CANCELLED` / `REFUNDED`）。
-   - 下单使用 **Redis + Lua 脚本**原子检查并扣减库存，落库异常自动回补；`client_token` 结合 Redis 占位锁与数据库唯一索引防止重复下单；超时取消采用 **RabbitMQ 延迟死信队列 + 定时任务每分钟兜底**双保险。
-2. **推荐冷启动与融合排序**
-   - 新用户通过首次口味偏好弹窗 + 地理范围 `GEO` 与 `TAG` 召回缓解冷启动；精排按可配置权重融合推荐分、质量分、实时 CTR 与商家竞价分，并通过管理端推荐监控页追踪曝光 → 点击 → 下单漏斗。
-3. **竞价排名、流量归因与投流收益闭环**
-   - 搜索与列表广告按 `eCPM = 出价 × 质量分` 排序并标注「广告」标识；同步落地 `shop_traffic_event` 埋点表，采集店外曝光、进店渠道（大厅/星选竞价/搜索/搜索广告/推荐/AI 助手）、加购与下单转化，在商户端与管理端直观展示**进店购买率、商品购买率与竞价 ROI**。
-4. **计价与分账口径统一**
-   - 配送费（起步费 + 超距里程计价 + 封顶）与平台/商家/骑手三方抽成统一经 `PricingService` 计算，并将距离、费率与三方分账金额以**快照字段**持久化在 `orders` 表中，后续修改系统参数不影响历史账单。
-5. **AI 服务降级与业务连续性**
-   - 模型配置存于 `ai_model` 表，支持在管理端动态启停、拖拽排序与连通性测试；调用失败自动进入冷却期并依次切换至备用模型、本地 Ollama 或内置降级话术，确保点餐主流程零阻塞。
-
----
-
-## 五、目录结构
-
-```text
-waimai/
-├─ pom.xml                       # Maven 多模块父工程（waimai-ai-tool + waimai-server）
-├─ sql/                          # 数据库建表与初始化脚本
-│  ├─ waimai.sql                 # 主业务建表与基础数据
-│  ├─ bid_hall_init.sql          # 竞价大厅（hall_offer / hall_winner）
-│  ├─ shop_traffic_init.sql      # 店铺流量与转化埋点表（shop_traffic_event）
-│  ├─ ai_model_init.sql          # AI 模型池配置表
-│  ├─ im_init.sql / pay_init.sql # 三方 IM、售后工单与模拟支付表
-│  └─ demo_data.sql              # 演示数据脚本
-├─ waimai-ai-tool/               # AI 业务工具框架（12 工具 + 卡片 DTO + 权限与审计）
-├─ waimai-server/                # Spring Boot 3 后端（含内置 Java AI 引擎、启动表守卫、WebSocket）
-├─ waimai-web/                   # Vue 3 前端 Monorepo (npm workspaces)
-│  ├─ packages/shared/           # 四端共享：Axios 封装、JWT 刷新、WS 客户端、定位工具
-│  └─ apps/
-│     ├─ user-h5/                # 用户端 H5     http://localhost:5173
-│     ├─ rider-h5/               # 骑手端 H5     http://localhost:5174
-│     ├─ merchant-web/           # 商户端 Web    http://localhost:5175
-│     └─ admin-web/              # 管理端 Web    http://localhost:5176
-├─ docs/                         # 设计文档、测试用例、开题对照报告与 AI 工具文档
-├─ docker-compose.yml            # 容器编排（MySQL / Redis / RabbitMQ / Server / Nginx）
-└─ nginx.conf                    # 生产环境四端静态路由与反向代理配置
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING_PAYMENT: 幂等下单 (Lua扣库存)
+    PENDING_PAYMENT --> PAID: 支付网关回调成功
+    PENDING_PAYMENT --> CANCELLED: 用户取消 / 15min超时自动取消
+    PAID --> ACCEPTED: 商家接单
+    PAID --> REFUNDED: 用户取消 / 商家拒单 / 30min未接单自动退款+客服提醒
+    ACCEPTED --> WAITING_PICKUP: 商家出餐 / 骑手抢单
+    WAITING_PICKUP --> DELIVERING: 骑手确认取餐
+    DELIVERING --> DELIVERED: 骑手确认送达
+    DELIVERED --> [*]: 评价 & 15天售后沟通窗口
+    CANCELLED --> [*]
+    REFUNDED --> [*]
 ```
 
 ---
 
-## 六、快速启动
+## 📊 实测性能与实验数据
+
+完整测试环境、压测脚本与故障注入快照见 [系统测试与推荐对比实验报告](docs/11-系统测试与推荐对比实验报告.md)：
+
+| 测试维度 | 预期目标 | 实测结果 | 结论 |
+| :--- | :--- | :--- | :---: |
+| **首页 / 商家列表查询** | ≤ 300 ms | 首页平均 **196.07 ms**（P50 131.85 ms）；列表平均 **175.09 ms** | ✅ 达标 |
+| **个性化推荐（缓存命中）** | ≤ 300 ms | 平均 **89.84 ms**（P50 77.58 ms，P99 257.68 ms） | ✅ 达标 |
+| **完整下单链路（Lua+落库+MQ）** | ≤ 500 ms | 平均 **326.98 ms**（P50 242.32 ms） | ✅ 达标 |
+| **骑手定位 → 用户端 WS 延迟** | ≤ 2000 ms | 平均 **57.82 ms**（P50 54.14 ms，最大 127.88 ms） | ✅ 远超目标 |
+| **并发抢购防超卖 & 幂等防重** | 0 超卖 / 0 重单 | 7 账号并发抢 3 份库存严格成交 3 单、余量 0；10 线程同 `clientToken` 严格落 1 单 | ✅ 达标 |
+| **多路召回 vs HOT 基线（Top-10）** | 优于单一基线 | Recall@10 **51.62%**（↑16.2pp）、HitRate@10 **100%**、新用户冷启动命中率 **100%** | ✅ 显著领先 |
+| **Holt 阻尼双指数销量预测** | 误差可控 | 168 样本滚动回测 MAE 由 **8.40 → 2.68**（↓68.1%），MAPE **13.98%** | ✅ 显著优化 |
+| **AI 三级降级与冷却熔断** | 核心业务 0 阻塞 | 主模型 401 秒切备用（60s 冷却降耗 206 ms）；全池故障 301 ms 内无损兜底 | ✅ 达标 |
+
+---
+
+## ⚡ 快速开始
 
 ### 环境要求
 
-- **JDK 17+**（推荐 JDK 21）与 **Maven 3.9+**
-- **Node.js 18+**（npm workspaces）
-- **MySQL 8.0**（默认连接本机 `localhost:3306/waimai`）
-- **Docker Desktop**（运行 Redis 7 与 RabbitMQ 3.12）
+- **JDK 17+**（推荐 JDK 17 / 21）与 **Maven 3.9+**
+- **Node.js 18+**（支持 npm workspaces）
+- **MySQL 8.0**（本地默认连接 `localhost:3306/waimai`）
+- **Docker Desktop**（用于运行 Redis 7 与 RabbitMQ 3.12）
 
-### 1. 初始化数据库
+### 1. 克隆项目与准备配置
 
-创建 `waimai` 数据库并导入主脚本（后端启动时 `SchemaInitializer` 会自动兜底创建 `hall_offer`、`hall_winner`、`shop_traffic_event` 等增量表，`DataInitializer` 会在空库时自动生成演示账号与默认配置）：
+```bash
+git clone https://github.com/XGYXGJ/waimai.git
+cd waimai
+cp .env.example .env
+```
+
+编辑 `.env` 填入本机 MySQL 密码及可选的高德地图 / 大模型 / 阿里云 OSS 密钥（`.env` 已被 `.gitignore` 忽略，后端启动时自动加载）。
+
+<details>
+<summary>📋 点击查看完整 <code>.env</code> 环境变量说明</summary>
+
+```dotenv
+# 数据库（本地开发 MySQL）
+MYSQL_USERNAME=root
+MYSQL_PASSWORD=your_mysql_password
+
+# 高德地图开放平台（https://open.amap.com 个人开发者免费额度即可）
+AMAP_JS_KEY=your_amap_js_key
+AMAP_SECURITY_CODE=your_amap_security_code
+AMAP_WEB_KEY=your_amap_web_service_key
+
+# 大模型 API（可选：也可在管理端「AI 模型」页面动态配置与拖拽排序）
+DEEPSEEK_API_KEY=
+DEEPSEEK_BASE_URL=https://api.deepseek.com
+
+# 平台鉴权与 AI 工具内部调用密钥（生产环境请务必替换为随机强密钥）
+WAIMAI_JWT_SECRET=please-change-this-to-a-long-random-secret-key-32-chars-min
+AI_TOOL_INTERNAL_KEY=please-change-this-internal-key
+
+# 对象存储（默认阿里云 OSS 优先 + 本地 uploads 双写兜底）
+STORAGE_PROVIDER=aliyun-oss
+STORAGE_PREFER_ONLINE=true
+OSS_ENABLED=true
+OSS_ENDPOINT=oss-cn-beijing.aliyuncs.com
+OSS_BUCKET=your_bucket_name
+OSS_DOMAIN=https://your_bucket_name.oss-cn-beijing.aliyuncs.com
+OSS_PREFIX=waimai/
+OSS_ACCESS_KEY_ID=your_oss_access_key_id
+OSS_ACCESS_KEY_SECRET=your_oss_access_key_secret
+```
+
+</details>
+
+### 2. 初始化数据库
+
+创建 `waimai` 数据库并导入基础 SQL（后端启动时 `SchemaInitializer` 会自动校验补齐增量表/列，`DataInitializer` 会在空库首次启动时自动生成演示账号与默认参数）：
+
+<details>
+<summary>🗄️ 点击展开数据库初始化 SQL 命令</summary>
 
 ```bash
 mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS waimai DEFAULT CHARACTER SET utf8mb4;"
 mysql -u root -p waimai < sql/waimai.sql
 mysql -u root -p waimai < sql/ai_model_init.sql
 mysql -u root -p waimai < sql/im_init.sql
+mysql -u root -p waimai < sql/im_rider_init.sql
 mysql -u root -p waimai < sql/pay_init.sql
 mysql -u root -p waimai < sql/bid_hall_init.sql
 mysql -u root -p waimai < sql/shop_traffic_init.sql
 mysql -u root -p waimai < sql/dish_favorite_init.sql
 ```
 
-在项目根目录复制 `.env.example` 为 `.env`（已被 `.gitignore` 忽略，`application.yml` 启动时自动加载所有密钥）：
+</details>
 
-```dotenv
-MYSQL_USERNAME=root
-MYSQL_PASSWORD=你的MySQL密码
-AMAP_JS_KEY=你的高德JS_API_Key
-AMAP_SECURITY_CODE=你的高德安全密钥
-AMAP_WEB_KEY=你的高德Web服务Key
-DEEPSEEK_API_KEY=你的DeepSeek_API_Key（可选）
-```
-
-### 2. 开发模式一键启动（推荐）
-
-首次运行前先安装前端依赖：
+### 3. 一键启动开发环境（推荐）
 
 ```bash
-cd waimai-web && npm install
-```
+# 1. 安装前端 Monorepo 依赖（首次运行）
+cd waimai-web && npm install && cd ..
 
-随后在 IDE 中直接运行 `WaimaiApplication`（或在根目录执行 Maven 启动）：
-
-```bash
+# 2. 启动 Spring Boot 后端（或在 IDE 直接运行 WaimaiApplication）
 mvn -pl waimai-server spring-boot:run
 ```
 
-后端启动后默认会自动完成以下动作（可通过 `application.yml` 中 `waimai.deps.auto-start` 与 `waimai.frontend.auto-start` 开关控制）：
-1. 前置拉起 `docker compose` 中的 `redis` 与 `rabbitmq` 容器并等待服务就绪；
-2. 校验增量表结构并按需初始化演示数据；
-3. 自动拉起四端 Vite 开发服务器（端口 `5173 ~ 5176`），停止后端时同步回收容器与前端进程。
+> [!TIP]
+> **开箱即用的自动化生命周期**：运行 `WaimaiApplication` 后，后端会自动前置拉起 Docker 中的 `redis` 与 `rabbitmq`、校验增量表结构并自动启动四端 Vite Dev Server（`5173 ~ 5176`），关闭后端时同步回收容器与前端进程。可通过 `application.yml` 中的 `waimai.deps.auto-start` 与 `waimai.frontend.auto-start` 按需关闭。
 
-如需单独调试前端某一端：
+<details>
+<summary>🐳 单独调试某一端 / 生产模式 Docker Compose 一键部署</summary>
+
+**单独启动前端某一端：**
 
 ```bash
 cd waimai-web
-npm run dev:user      # 用户端 http://localhost:5173
-npm run dev:rider     # 骑手端 http://localhost:5174
-npm run dev:merchant  # 商户端 http://localhost:5175
-npm run dev:admin     # 管理端 http://localhost:5176
+npm run dev:user      # 用户端 H5     http://localhost:5173
+npm run dev:rider     # 骑手端 H5     http://localhost:5174
+npm run dev:merchant  # 商户端 Web    http://localhost:5175
+npm run dev:admin     # 管理端 Web    http://localhost:5176
 ```
 
-### 3. 生产模式 Docker 一键部署
+**生产模式 Docker 一键部署：**
 
 ```bash
 # 1. 构建四端前端静态资源
@@ -196,32 +273,47 @@ cd waimai-web && npm install && npm run build && cd ..
 
 # 2. 启动全套容器（生产配置自动关闭本地 dev 自动拉起钩子）
 docker compose up -d --build
-# 入口：http://localhost (用户端) | /rider | /merchant | /admin
+# 访问入口：http://localhost (用户端) | /rider | /merchant | /admin
 ```
 
----
-
-## 七、演示账号与核心配置
-
-### 默认演示账号（空库首次启动自动生成）
-
-| 角色 | 账号 | 密码 | 访问地址 |
-|---|---|---|---|
-| 管理员 | `admin` | `admin123` | `http://localhost:5176` |
-| 演示用户 | `13800000001` | `123456` | `http://localhost:5173` |
-| 演示商户 | `13800000002` | `123456` | `http://localhost:5175` |
-| 演示骑手 | `13800000003` | `123456` | `http://localhost:5174` |
-
-### 大模型与高德地图配置
-
-所有外部密钥均支持在管理端动态配置（存入 `sys_config` / `ai_model` 表，无需改代码重启）：
-- **AI 模型池**：进入管理端「AI 模型」，可配置 OpenCode Zen 免费模型、DeepSeek / 通义千问等 OpenAI 兼容端点或本地 Ollama，并支持一键连通测试与优先级拖拽排序。
-- **高德地图**：进入管理端「系统参数」，填写 `map.js_key` 与 `map.security_code`（高德开放平台 JS API 2.0 个人开发者免费额度即可）。
-- **骑手端地图弹性分级**：通过 `waimai-web/apps/rider-h5/.env` 中的 `VITE_APP_MAP_LEVEL` 控制（`0` = 纯接单流转，`1` = 地图路线，`2` = 实时定位/模拟骑行，默认 `2`）。
+</details>
 
 ---
 
-## 八、测试与构建验证
+## 📂 目录结构与技术栈
+
+<details>
+<summary>🌳 点击展开完整项目目录树</summary>
+
+```text
+waimai/
+├─ pom.xml                           # Maven 多模块父工程（waimai-ai-tool + waimai-server）
+├─ waimai-ai-tool/                   # AI 业务工具框架（12 工具 + 动态卡片 DTO + 权限与审计）
+├─ waimai-server/                    # Spring Boot 3 后端（业务域 / 推荐营销 / 原生 Java AI 引擎 / WS）
+│  └─ src/main/java/com/waimai/
+│     ├─ ai/                         # 原生 Java AI 引擎、模型池熔断、Prompt、UserCF/ItemCF 批处理
+│     ├─ client/                     # 高德地图 Web 客户端（地理编码/骑行规划）、模拟支付客户端
+│     ├─ config/                     # 启动前置依赖/前端生命周期管理、SchemaInitializer 增量守卫
+│     ├─ controller/ & service/      # 订单、多店购物车、骑手、商户、竞价、流量归因、IM、推荐
+│     ├─ job/                        # 定时任务（15min 未支付取消、30min 未接单退款、库存对账、骑手广播）
+│     └─ storage/                    # 可插拔对象存储（ObjectStorageProvider / AliyunOss / HybridStorage）
+├─ waimai-web/                       # Vue 3 + TypeScript 前端 Monorepo (npm workspaces)
+│  ├─ packages/shared/               # 四端共享：Axios 拦截、JWT 续期、WS 客户端、高德与定位、品牌 SVG
+│  └─ apps/
+│     ├─ user-h5/                    # 用户端 H5 (:5173)
+│     ├─ rider-h5/                   # 骑手端 H5 (:5174)
+│     ├─ merchant-web/               # 商户端 Web (:5175)
+│     └─ admin-web/                  # 管理端 Web (:5176)
+├─ sql/                              # 主业务 DDL、模块增量迁移脚本与演示数据
+├─ tools/                            # 压测脚本、推荐/销量回测脚本、AI 降级验证与 OSS 同步脚本
+├─ docs/                             # 完整设计文档、用例清单、AI 工具手册与性能实测报告
+├─ docker-compose.yml                # 容器编排（MySQL / Redis / RabbitMQ / Server / Nginx）
+└─ nginx.conf                        # 生产环境四端静态路由与反向代理配置
+```
+
+</details>
+
+### 常用测试与构建命令
 
 ```bash
 # 运行后端全量单元测试（waimai-ai-tool + waimai-server）
@@ -237,16 +329,35 @@ npm run build -w apps/admin-web
 
 ---
 
-## 九、项目文档导航（`docs/`）
+## 📚 文档导航
 
-| 编号 | 文档 | 说明 |
-|---|---|---|
-| 01 | [完整设计文档](docs/01-完整设计文档.md) | 系统详细规格：数据库 DDL、接口契约、推荐与竞价算法、Prompt 设计 |
-| 02 | [模拟支付模块设计](docs/02-模拟支付模块设计.md) | 网关回调驱动支付架构与幂等收银台设计 |
-| 03 | [全链路测试用例](docs/03-全链路测试用例.md) | 多端功能用例清单与测试分层体系 |
-| 04 | [开题对照检查报告](docs/04-开题对照检查报告_2026-11-30.md) | 阶段性代码与开题承诺逐条对照记录 |
-| 05 | [工作计划](docs/05-工作计划.yaml) | 迭代计划与验收标准 |
-| 06 | [前端设计](docs/06-前端设计.md) | 四端 Vue 3 Monorepo 工程说明 |
-| 07 | [示例数据说明](docs/07-示例数据说明.md) | 演示数据初始化说明 |
-| 08~10 | [AI 工具系统索引](docs/AI工具系统索引.md) | AI 可调用业务工具架构、实现与快速上手指南 |
-| 11 | [系统测试与推荐对比实验报告](docs/11-系统测试与推荐对比实验报告.md) | 接口压测、WebSocket 延迟、并发防超卖、多路召回对比、销量预测回测与 AI 三级降级实测 |
+| 编号 | 文档 | 核心内容 |
+| :---: | :--- | :--- |
+| 01 | [完整设计文档](docs/01-完整设计文档.md) | 数据库 DDL、接口契约、多路召回推荐、竞价算法与 Prompt 设计 |
+| 02 | [模拟支付模块设计](docs/02-模拟支付模块设计.md) | 网关回调驱动支付架构与幂等扫码收银台设计 |
+| 03 | [全链路测试用例](docs/03-全链路测试用例.md) | 四端核心业务用例清单与测试分层体系 |
+| 04 | [开题对照检查报告](docs/04-开题对照检查报告_2026-11-30.md) | 工程实现与需求/开题指标逐条核对记录 |
+| 06 | [前端设计](docs/06-前端设计.md) | Vue 3 Monorepo 工程化规范与共享包设计 |
+| 08~10 | [AI 工具系统索引](docs/AI工具系统索引.md) | `waimai-ai-tool` 架构设计、技术实现与快速扩展指南 |
+| 11 | [系统测试与推荐对比实验报告](docs/11-系统测试与推荐对比实验报告.md) | 接口压测、WS 延迟、防超卖、多路召回、Holt 预测与 AI 三级降级实测 |
+
+---
+
+## 🗺️ 迭代进度与规划
+
+- [x] 四端 Apple 设计语言重构与「小饿外卖」品牌 SVG 体系
+- [x] 多店独立购物车、配送费封顶、超距选址拦截与领券/富详情闭环
+- [x] 15 分钟未支付自动取消 + 30 分钟待接单自动退款与客服双通道提醒
+- [x] 骑手端首页定位确认、脱敏抢单大厅、三方信息卡与高德分段骑行路径规划
+- [x] 纯 Java 原生 AI 引擎（12 工具 + 动态卡片 + 二次确认 + 三级降级熔断）
+- [x] 可替换式阿里云 OSS + 本地双写混合存储
+- [ ] 引入多规格 SKU（辣度 / 甜度 / 加料）与套餐自由组合
+- [ ] 接入 GitHub Actions 自动化 CI（Maven 单测 + 四端 Vite 构建校验）
+
+---
+
+<div align="center">
+
+如果这个项目对你的全栈学习、架构参考或毕设工程有帮助，欢迎点一个 **Star ⭐** 支持！
+
+</div>
