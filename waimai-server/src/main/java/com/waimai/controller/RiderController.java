@@ -39,7 +39,7 @@ public class RiderController {
         return R.ok(riderService.grabHall(UserContext.userId()));
     }
 
-    /** 我的配送（进行中 + 已送达） */
+    /** 我的配送（仅进行中：待取餐 / 配送中） */
     @RequireRole("RIDER")
     @GetMapping("/deliveries")
     public R<List<Map<String, Object>>> deliveries() {

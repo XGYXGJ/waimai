@@ -207,6 +207,7 @@ import {
   distanceKm,
   getSavedLocation,
   locationLabel,
+  convertWgs84ToGcj02,
 } from '@waimai/shared';
 import {
   apiReportLocation,
@@ -641,8 +642,9 @@ function startRealGps() {
   }
   statusText.value = '真实 GPS 定位上报中…';
   geoWatch = navigator.geolocation.watchPosition(
-    (pos) => {
-      applyPosition(pos.coords.longitude, pos.coords.latitude);
+    async (pos) => {
+      const gcj = await convertWgs84ToGcj02(pos.coords.longitude, pos.coords.latitude);
+      applyPosition(gcj.lng, gcj.lat);
       statusText.value = '真实 GPS 定位上报中…';
     },
     () => {
@@ -729,8 +731,9 @@ function initSelfPosition() {
   return new Promise<void>((resolve) => {
     if (!navigator.geolocation) return resolve();
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        applyPosition(pos.coords.longitude, pos.coords.latitude);
+      async (pos) => {
+        const gcj = await convertWgs84ToGcj02(pos.coords.longitude, pos.coords.latitude);
+        applyPosition(gcj.lng, gcj.lat);
         resolve();
       },
       () => resolve(),

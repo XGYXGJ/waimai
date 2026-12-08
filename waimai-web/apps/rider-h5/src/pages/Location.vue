@@ -88,6 +88,7 @@ import {
   setSavedLocation,
   clearSavedLocation,
   locationLabel,
+  convertWgs84ToGcj02,
 } from '@waimai/shared';
 import { apiReportLocation } from '@/api';
 
@@ -177,8 +178,9 @@ function useCurrent() {
     async (pos) => {
       try {
         await loadAmap(['AMap.Geocoder']).catch(() => false);
-        await setCoords(pos.coords.longitude, pos.coords.latitude, true);
-        if (map) map.setZoomAndCenter(15, [pos.coords.longitude, pos.coords.latitude]);
+        const gcj = await convertWgs84ToGcj02(pos.coords.longitude, pos.coords.latitude);
+        await setCoords(gcj.lng, gcj.lat, true);
+        if (map) map.setZoomAndCenter(15, [gcj.lng, gcj.lat]);
         showToast('已获取当前位置');
       } finally {
         locating.value = false;

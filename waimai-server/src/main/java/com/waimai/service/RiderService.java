@@ -92,9 +92,9 @@ public class RiderService {
         return brief(list, riderPoint(userId), false);
     }
 
-    /** 我的配送订单（进行中 + 已送达） */
+    /** 我的进行中配送订单（仅含待取餐与配送中，已送达归入历史订单） */
     public List<Map<String, Object>> myDeliveries(Long riderId) {
-        return deliveries(riderId, List.of("WAITING_PICKUP", "DELIVERING", "DELIVERED"));
+        return deliveries(riderId, List.of("WAITING_PICKUP", "DELIVERING"));
     }
 
     /**
@@ -285,9 +285,9 @@ public class RiderService {
         vo.put("todayOrders", today == null ? 0 : today.intValue());
         vo.put("inFlightOrders", inFlight == null ? 0 : inFlight.intValue());
         vo.put("wsOnline", wsOnline);
-        // 在线 = WebSocket 连着 或 work_status 已上线(1/2) 或 在途有单
-        vo.put("online", wsOnline
-                || (r.getWorkStatus() != null && r.getWorkStatus() >= WORK_IDLE)
+        // 上线接单状态仅由 work_status（1 空闲 / 2 配送中）或存在在途订单决定，
+        // 不能混入 wsOnline（只要打开页面 WebSocket 就连着，否则会导致前端开关永远锁死在 true）
+        vo.put("online", (r.getWorkStatus() != null && r.getWorkStatus() >= WORK_IDLE)
                 || (inFlight != null && inFlight > 0));
         vo.put("createdAt", r.getCreatedAt());
         return vo;

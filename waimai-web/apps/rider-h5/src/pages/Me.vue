@@ -34,9 +34,19 @@
     <van-cell-group inset class="grp">
       <!-- 上下班：不开这个开关，work_status 永远停在默认值 0（休息），
            管理端「骑手上线」那个数就永远是死的 -->
-      <van-cell title="上线接单" :model-value="online ? '已上线' : '休息中'">
+      <van-cell
+        title="上线接单"
+        :label="online ? '已上线，可正常抢单配送' : '休息中，打开开关后可上线接单'"
+        center
+      >
         <template #right-icon>
-          <van-switch :model-value="online" size="20" @update:model-value="toggleOnline" />
+          <van-switch
+            :model-value="online"
+            :loading="toggling"
+            size="20"
+            active-color="var(--rider-primary)"
+            @update:model-value="toggleOnline"
+          />
         </template>
       </van-cell>
       <van-cell title="在途订单" :value="`${info?.inFlightOrders ?? 0} 单`" />
@@ -76,17 +86,15 @@ import { apiRiderInfo, apiImTickets, apiSetOnline } from '@/api';
 
 const router = useRouter();
 const info = ref<any>(null);
+const toggling = ref(false);
 const tickets = ref(false);
 const list = ref<any[]>([]);
 
 const WORK_TEXT: Record<number, string> = { 0: '休息中', 1: '空闲', 2: '配送中' };
 
 const statusText = computed(() => WORK_TEXT[info.value?.workStatus ?? 0] || '未知');
-const statusTagType = computed(() => {
-  const s = info.value?.workStatus;
-  return s === 2 ? 'warning' : s === 1 ? 'success' : 'default';
-});
-const online = computed(() => !!info.value?.online);
+/** 开关严格绑定真实接单状态 workStatus（1=空闲 / 2=配送中），避免被 WebSocket 在线状态锁死 */
+const online = computed(() => Number(info.value?.workStatus ?? 0) >= 1);
 
 /** 打开工单面板并拉数据：原来只有 tickets = true，loadTickets 从没被调用过 */
 async function openTickets() {
@@ -96,13 +104,17 @@ async function openTickets() {
 }
 
 async function toggleOnline(v: boolean) {
+  if (toggling.value) return;
+  toggling.value = true;
   try {
     await apiSetOnline(v);
-    showToast(v ? '已上线' : '已休息');
+    showToast(v ? '已上线接单' : '已切换为休息中');
   } catch (e: any) {
     showToast(e?.message || '切换失败');
+  } finally {
+    await load();
+    toggling.value = false;
   }
-  await load();
 }
 
 /**

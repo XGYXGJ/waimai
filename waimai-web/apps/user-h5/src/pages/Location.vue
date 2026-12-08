@@ -61,7 +61,7 @@
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast } from 'vant';
-import { loadAmap, geocodeAddress, getSavedLocation, setSavedLocation, clearSavedLocation, locationLabel } from '@waimai/shared';
+import { loadAmap, geocodeAddress, getSavedLocation, setSavedLocation, clearSavedLocation, locationLabel, convertWgs84ToGcj02 } from '@waimai/shared';
 
 const router = useRouter();
 const saving = ref(false);
@@ -135,8 +135,9 @@ function useCurrent() {
   }
   showToast('定位中...');
   navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      setCoords(pos.coords.longitude, pos.coords.latitude);
+    async (pos) => {
+      const gcj = await convertWgs84ToGcj02(pos.coords.longitude, pos.coords.latitude);
+      setCoords(gcj.lng, gcj.lat);
       if (map) map.setCenter([Number(form.value.lng), Number(form.value.lat)]);
       showToast('已定位到当前位置');
     },

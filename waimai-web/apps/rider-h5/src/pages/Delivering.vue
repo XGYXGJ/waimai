@@ -240,7 +240,9 @@ async function load() {
       apiDeliveries(),
       apiRiderInfo().catch(() => null),
     ]);
-    orders.value = (list as any[]) || [];
+    orders.value = ((list as any[]) || []).filter(
+      (o) => o.status === 'WAITING_PICKUP' || o.status === 'DELIVERING'
+    );
     if (info) riderInfo.value = info;
   } catch (e: any) {
     loadFailed.value = true;

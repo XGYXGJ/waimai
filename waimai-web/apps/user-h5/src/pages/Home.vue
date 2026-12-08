@@ -356,7 +356,7 @@ import {
   apiCartList,
   apiCartAdd,
 } from '@/api';
-import { getSavedLocation, setSavedLocation, locationLabel, buildBrandLogoSvg } from '@waimai/shared';
+import { getSavedLocation, setSavedLocation, locationLabel, buildBrandLogoSvg, convertWgs84ToGcj02 } from '@waimai/shared';
 import type { RecommendItem } from '@waimai/shared';
 import { trackImpressions, trackTrafficEvent, rememberShopSource, type TrafficSource } from '@/utils/traffic';
 
@@ -639,9 +639,10 @@ function locate(manual = false) {
   }
   if (manual) showToast('正在刷新定位...');
   navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      lng.value = pos.coords.longitude;
-      lat.value = pos.coords.latitude;
+    async (pos) => {
+      const gcj = await convertWgs84ToGcj02(pos.coords.longitude, pos.coords.latitude);
+      lng.value = gcj.lng;
+      lat.value = gcj.lat;
       const saved = setSavedLocation({ lng: lng.value!, lat: lat.value! });
       locationText.value = locationLabel(saved);
       if (manual) showToast('定位已更新');

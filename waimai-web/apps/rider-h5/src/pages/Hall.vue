@@ -169,6 +169,7 @@ import {
   getSavedLocation,
   setSavedLocation,
   locationLabel,
+  convertWgs84ToGcj02,
 } from '@waimai/shared';
 
 const router = useRouter();
@@ -249,7 +250,9 @@ function refreshLocation() {
   navigator.geolocation.getCurrentPosition(
     async (pos) => {
       try {
-        await reportAndSave(pos.coords.longitude, pos.coords.latitude, false);
+        await loadAmap(['AMap.Geocoder']).catch(() => false);
+        const gcj = await convertWgs84ToGcj02(pos.coords.longitude, pos.coords.latitude);
+        await reportAndSave(gcj.lng, gcj.lat, false);
       } finally {
         locating.value = false;
       }
@@ -277,7 +280,9 @@ async function syncInitialLocation() {
   navigator.geolocation.getCurrentPosition(
     async (pos) => {
       try {
-        await reportAndSave(pos.coords.longitude, pos.coords.latitude, true);
+        await loadAmap(['AMap.Geocoder']).catch(() => false);
+        const gcj = await convertWgs84ToGcj02(pos.coords.longitude, pos.coords.latitude);
+        await reportAndSave(gcj.lng, gcj.lat, true);
       } finally {
         locating.value = false;
       }

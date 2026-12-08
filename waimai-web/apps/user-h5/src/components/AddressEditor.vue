@@ -79,7 +79,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, nextTick } from 'vue';
 import { showToast } from 'vant';
-import { loadAmap, geocodeAddress } from '@waimai/shared';
+import { loadAmap, geocodeAddress, convertWgs84ToGcj02 } from '@waimai/shared';
 import { apiAddressSave } from '@/api';
 
 const props = defineProps<{ address?: any }>();
@@ -161,8 +161,9 @@ function useCurrent() {
   }
   showToast('定位中...');
   navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      setCoords(pos.coords.longitude, pos.coords.latitude);
+    async (pos) => {
+      const gcj = await convertWgs84ToGcj02(pos.coords.longitude, pos.coords.latitude);
+      setCoords(gcj.lng, gcj.lat);
       if (map) map.setCenter([Number(form.value.lng), Number(form.value.lat)]);
       showToast('已定位到当前位置');
     },

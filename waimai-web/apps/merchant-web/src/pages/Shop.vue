@@ -62,7 +62,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue';
 import { ElMessage } from 'element-plus';
-import { loadAmap } from '@waimai/shared';
+import { loadAmap, convertWgs84ToGcj02 } from '@waimai/shared';
 import { apiShopInfo, apiUpdateShop, apiUpload, apiCategoryOptions } from '@/api';
 
 const form = ref<any>({ openStatus: 1 });
@@ -117,9 +117,8 @@ function locateToCurrent() {
   }
   locating.value = true;
   navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      const lng = pos.coords.longitude;
-      const lat = pos.coords.latitude;
+    async (pos) => {
+      const { lng, lat } = await convertWgs84ToGcj02(pos.coords.longitude, pos.coords.latitude);
       setCoords(lng, lat);
       map.setCenter([lng, lat]);
       marker.setPosition([lng, lat]);
