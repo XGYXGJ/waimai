@@ -15,7 +15,6 @@
         <div class="self-top">
           <span class="self-badge">骑手本人</span>
           <span class="self-name">{{ riderInfo.realName || '骑手' }}</span>
-          <span class="self-vehicle" v-if="riderInfo.vehicle">{{ riderInfo.vehicle }}</span>
         </div>
         <div class="self-sub">
           <span v-if="riderInfo.phone">
@@ -309,11 +308,6 @@ onMounted(load);
   font-size: 14.5px;
   font-weight: 700;
   color: var(--rider-text-1);
-}
-
-.self-vehicle {
-  font-size: 11px;
-  color: var(--rider-text-3);
 }
 
 .self-sub {

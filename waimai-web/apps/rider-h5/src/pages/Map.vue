@@ -95,7 +95,6 @@
               <span class="party-name">
                 骑手本人 · {{ riderDisplayName }}
               </span>
-              <span class="party-sub-tag" v-if="riderDisplayVehicle">{{ riderDisplayVehicle }}</span>
             </div>
             <div class="party-addr">{{ selfLocationDesc }}</div>
             <div class="party-foot" v-if="riderDisplayPhone">
@@ -293,9 +292,6 @@ const riderDisplayName = computed(
 );
 const riderDisplayPhone = computed(
   () => riderProfile.value?.phone || order.value?.rider?.phone || ''
-);
-const riderDisplayVehicle = computed(
-  () => riderProfile.value?.vehicle || order.value?.rider?.vehicle || ''
 );
 const selfLocationDesc = computed(() => {
   if (savedLoc.value) return locationLabel(savedLoc.value);
@@ -1107,11 +1103,6 @@ onUnmounted(() => {
   font-size: 13.5px;
   font-weight: 700;
   color: var(--rider-text-1);
-}
-
-.party-sub-tag {
-  font-size: 11px;
-  color: var(--rider-text-3);
 }
 
 .coord-ok {

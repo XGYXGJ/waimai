@@ -26,7 +26,6 @@
 
     <van-cell-group inset class="grp">
       <van-cell title="骑手 ID" :value="String(info?.id ?? '—')" />
-      <van-cell title="交通工具" :value="info?.vehicle || '—'" />
       <van-cell title="当前状态" :value="statusText" />
       <van-cell title="今日配送" :value="`${info?.todayOrders ?? 0} 单`" />
     </van-cell-group>
