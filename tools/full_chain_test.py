@@ -157,7 +157,7 @@ d, code, _ = unwrap(api("GET", f"/api/order/{order_a}", token=U_TOKEN))
 check("订单状态 PAID（回调驱动）", code == 200 and (d or {}).get("status") == "PAID")
 
 # 清空购物车（本单商品已被下单消费，为后续商家端第二单准备）
-_, code, _ = unwrap(api("POST", "/api/cart/clear", token=U_TOKEN))
+_, code, _ = unwrap(api("DELETE", "/api/cart/clear", token=U_TOKEN))
 
 # ============================== 三、商户端 ==============================
 print("\n【三、商户端】")

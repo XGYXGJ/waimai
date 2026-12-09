@@ -13,7 +13,13 @@ const routes = [
   { path: '/me', component: () => import('@/pages/Me.vue') },
 ];
 
-const router = createRouter({ history: createWebHistory(), routes });
+const router = createRouter({
+  history: createWebHistory(),
+  routes,
+  scrollBehavior(_to, _from, savedPosition) {
+    return savedPosition || { top: 0 };
+  },
+});
 
 router.beforeEach((to) => {
   if (to.path === '/login') return true;
