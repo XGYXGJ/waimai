@@ -36,19 +36,26 @@ public class AuthService {
 
     /** 勾选「30 天免登录」后 refresh token 的有效天数（硬过期：刷新不延长总时长） */
     private static final long REMEMBER_REFRESH_DAYS = 30;
-    /** 连续密码错误阈值：≥3 次要求图形验证码，≥5 次锁定 10 分钟 */
-    private static final int CAPTCHA_REQUIRED_FAILS = 3;
+    /** 连续密码错误 5 次锁定 10 分钟；是否启用图形验证码由 sys_config（若依规范）动态控制 */
     private static final int MAX_LOGIN_FAILS = 5;
     private static final Duration LOGIN_FAIL_TTL = Duration.ofMinutes(10);
     private static final Duration CAPTCHA_TTL = Duration.ofMinutes(5);
     private static final String PREFIX_LOGIN_FAIL = "auth:fail:";
     private static final String PREFIX_CAPTCHA = "auth:captcha:";
+    public static final String KEY_CAPTCHA_ENABLED = "sys.account.captchaEnabled";
+    public static final String KEY_CAPTCHA_TYPE = "sys.account.captchaType";
+    /** 去混淆字符集（剔除 0/O/1/I/l），对齐若依 char 验证码规范 */
+    private static final String CAPTCHA_CHARS = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+    private static final String[] RUOYI_PALETTE = {
+            "#1d4ed8", "#7c3aed", "#0f766e", "#b91c1c", "#0369a1", "#4338ca", "#c2410c"
+    };
 
     private final UserMapper userMapper;
     private final MerchantMapper merchantMapper;
     private final RiderMapper riderMapper;
     private final JwtUtil jwtUtil;
     private final TokenBlacklistService tokenBlacklistService;
+    private final SysConfigService sysConfigService;
     private final StringRedisTemplate redis;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
@@ -92,7 +99,7 @@ public class AuthService {
             r.setAuditStatus(0);
             riderMapper.insert(r);
         }
-        return login(req.getPhone(), req.getPassword());
+        return issueLoginResult(user, false);
     }
 
     public Map<String, Object> login(String phone, String password) {
@@ -107,8 +114,23 @@ public class AuthService {
         return login(phone, password, remember, null, null);
     }
 
+    /** 查询管理端验证码开关（sys.account.captchaEnabled，默认 true） */
+    public boolean isCaptchaEnabled() {
+        String val = sysConfigService.get(KEY_CAPTCHA_ENABLED);
+        if (val == null || val.isBlank()) return true;
+        return "true".equalsIgnoreCase(val.trim()) || "1".equals(val.trim());
+    }
+
+    /** 查询管理端验证码类型（math=算术 / char=字符，默认 math） */
+    public String getCaptchaType() {
+        String val = sysConfigService.get(KEY_CAPTCHA_TYPE);
+        return "char".equalsIgnoreCase(val == null ? "" : val.trim()) ? "char" : "math";
+    }
+
     /**
-     * 安全登录：含账号维度失败次数锁定（5 次锁 10 分钟）与算术图形验证码校验（失败 ≥3 次或主动传入时校验）。
+     * 安全登录：
+     * - 校验管理端验证码总开关（sys.account.captchaEnabled=true 时必填校验）
+     * - 账号维度失败次数锁定（连续错 5 次锁定 10 分钟）
      */
     public Map<String, Object> login(String phone, String password, boolean remember,
                                      String captchaId, String captchaCode) {
@@ -119,9 +141,10 @@ public class AuthService {
         if (failCount >= MAX_LOGIN_FAILS) {
             throw new BizException(ResultCode.TOO_MANY_REQUESTS, "密码连续错误次数过多，账号已临时锁定 10 分钟，请稍后再试");
         }
+        boolean captchaEnabled = isCaptchaEnabled();
         boolean hasCaptchaInput = (captchaId != null && !captchaId.isBlank())
                 || (captchaCode != null && !captchaCode.isBlank());
-        if (failCount >= CAPTCHA_REQUIRED_FAILS || hasCaptchaInput) {
+        if (captchaEnabled || hasCaptchaInput) {
             verifyCaptcha(captchaId, captchaCode);
         }
 
@@ -131,15 +154,15 @@ public class AuthService {
             if (nowFails >= MAX_LOGIN_FAILS) {
                 throw new BizException(ResultCode.TOO_MANY_REQUESTS, "密码连续错误 5 次，账号已临时锁定 10 分钟");
             }
-            if (nowFails >= CAPTCHA_REQUIRED_FAILS) {
-                throw new BizException("手机号或密码错误（连续失败 " + nowFails + " 次，下次登录请输入图形验证码）");
-            }
-            throw new BizException("手机号或密码错误");
+            throw new BizException("手机号或密码错误（剩余 " + (MAX_LOGIN_FAILS - nowFails) + " 次尝试机会）");
         }
         if (user.getStatus() == 0) throw new BizException("账号已被封禁，请联系平台");
 
         clearLoginFailCount(phone);
+        return issueLoginResult(user, remember);
+    }
 
+    private Map<String, Object> issueLoginResult(User user, boolean remember) {
         String refreshToken = remember
                 ? jwtUtil.genRefreshToken(user.getId(), user.getRole(), REMEMBER_REFRESH_DAYS)
                 : jwtUtil.genRefreshToken(user.getId(), user.getRole());
@@ -155,41 +178,136 @@ public class AuthService {
         return resp;
     }
 
-    /** 生成轻量 SVG 算术验证码（零字体依赖，容器与本机均可直接渲染） */
+    /**
+     * 生成若依（RuoYi-Vue）风格图形验证码：
+     * - 当管理端关闭 sys.account.captchaEnabled 时直接返回 captchaEnabled=false（四端登录页自动隐藏）
+     * - 开启时按 sys.account.captchaType（math=加减乘算术 / char=4位防混淆字符）生成高清抗噪点 SVG 验证码
+     */
     public Map<String, Object> generateCaptcha() {
-        ThreadLocalRandom rnd = ThreadLocalRandom.current();
-        int a = rnd.nextInt(1, 10);
-        int b = rnd.nextInt(1, 10);
-        boolean plus = rnd.nextBoolean();
-        int x = plus ? a : Math.max(a, b);
-        int y = plus ? b : Math.min(a, b);
-        int ans = plus ? (x + y) : (x - y);
-        String expr = x + (plus ? " + " : " - ") + y + " = ?";
-        String captchaId = UUID.randomUUID().toString().replace("-", "");
-        try {
-            redis.opsForValue().set(PREFIX_CAPTCHA + captchaId, String.valueOf(ans), CAPTCHA_TTL);
-        } catch (Exception e) {
-            log.warn("写入验证码到 Redis 失败: {}", e.getMessage());
+        return generateCaptcha(false);
+    }
+
+    /** @param forcePreview true 时即使开关关闭也生成预览图（供管理端配置页实时预览样式） */
+    public Map<String, Object> generateCaptcha(boolean forcePreview) {
+        boolean enabled = isCaptchaEnabled();
+        String type = getCaptchaType();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("captchaEnabled", enabled);
+        out.put("captchaType", type);
+        if (!enabled && !forcePreview) {
+            return out;
         }
-        String svg = String.format(
-                "<svg xmlns='http://www.w3.org/2000/svg' width='120' height='40' viewBox='0 0 120 40'>"
-                        + "<rect width='120' height='40' rx='8' fill='#f4f6fb'/>"
-                        + "<path d='M8 %d Q 60 %d 112 %d' stroke='#cbd5e1' stroke-width='1.5' fill='none'/>"
-                        + "<path d='M12 %d Q 60 %d 108 %d' stroke='#e2e8f0' stroke-width='1.2' fill='none'/>"
-                        + "<text x='60' y='26' text-anchor='middle' font-family='monospace,sans-serif' "
-                        + "font-size='18' font-weight='700' fill='#1e293b' letter-spacing='1'>%s</text>"
-                        + "</svg>",
-                rnd.nextInt(6, 34), rnd.nextInt(4, 36), rnd.nextInt(6, 34),
-                rnd.nextInt(6, 34), rnd.nextInt(4, 36), rnd.nextInt(6, 34),
-                expr
-        );
+
+        ThreadLocalRandom rnd = ThreadLocalRandom.current();
+        String displayText;
+        String answer;
+        if ("char".equals(type)) {
+            StringBuilder sb = new StringBuilder(4);
+            for (int i = 0; i < 4; i++) {
+                sb.append(CAPTCHA_CHARS.charAt(rnd.nextInt(CAPTCHA_CHARS.length())));
+            }
+            displayText = sb.toString();
+            answer = displayText;
+        } else {
+            // 对齐若依 KaptchaTextCreator：支持加、减、乘三种整数算术
+            int op = rnd.nextInt(3);
+            int x, y, ans;
+            String sym;
+            if (op == 0) {
+                x = rnd.nextInt(1, 10);
+                y = rnd.nextInt(1, 10);
+                ans = x + y;
+                sym = "+";
+            } else if (op == 1) {
+                int a = rnd.nextInt(1, 10);
+                int b = rnd.nextInt(1, 10);
+                x = Math.max(a, b);
+                y = Math.min(a, b);
+                ans = x - y;
+                sym = "-";
+            } else {
+                x = rnd.nextInt(1, 10);
+                y = rnd.nextInt(1, 10);
+                ans = x * y;
+                sym = "×";
+            }
+            displayText = x + sym + y + "=?";
+            answer = String.valueOf(ans);
+        }
+
+        String captchaId = UUID.randomUUID().toString().replace("-", "");
+        if (!forcePreview) {
+            try {
+                redis.opsForValue().set(PREFIX_CAPTCHA + captchaId, answer, CAPTCHA_TTL);
+            } catch (Exception e) {
+                log.warn("写入验证码到 Redis 失败: {}", e.getMessage());
+            }
+        }
+
+        String svg = renderRuoYiSvg(displayText, rnd);
         String dataUrl = "data:image/svg+xml;base64,"
                 + Base64.getEncoder().encodeToString(svg.getBytes(StandardCharsets.UTF_8));
-        Map<String, Object> out = new LinkedHashMap<>();
         out.put("captchaId", captchaId);
         out.put("image", dataUrl);
         out.put("expireSeconds", CAPTCHA_TTL.toSeconds());
         return out;
+    }
+
+    /** 渲染若依经典质感 SVG 验证码：柔蓝底板 + 彩色噪点 + 多条干扰曲线 + 独立微倾彩色字符 */
+    private String renderRuoYiSvg(String text, ThreadLocalRandom rnd) {
+        int w = 128, h = 42;
+        StringBuilder sb = new StringBuilder(1024);
+        sb.append("<svg xmlns='http://www.w3.org/2000/svg' width='").append(w)
+                .append("' height='").append(h).append("' viewBox='0 0 ").append(w).append(' ').append(h).append("'>");
+        sb.append("<defs><linearGradient id='bg' x1='0%' y1='0%' x2='100%' y2='100%'>")
+                .append("<stop offset='0%' stop-color='#eef4ff'/>")
+                .append("<stop offset='100%' stop-color='#f8fafc'/>")
+                .append("</linearGradient></defs>");
+        sb.append("<rect width='").append(w).append("' height='").append(h)
+                .append("' rx='6' fill='url(#bg)' stroke='#dbe4f0' stroke-width='1'/>");
+
+        // 4 条彩色随机贝塞尔干扰曲线
+        for (int i = 0; i < 4; i++) {
+            String col = RUOYI_PALETTE[rnd.nextInt(RUOYI_PALETTE.length)];
+            sb.append("<path d='M").append(rnd.nextInt(2, 18)).append(' ').append(rnd.nextInt(4, h - 4))
+                    .append(" Q ").append(rnd.nextInt(32, w - 32)).append(' ').append(rnd.nextInt(2, h - 2))
+                    .append(' ').append(rnd.nextInt(w - 18, w - 2)).append(' ').append(rnd.nextInt(4, h - 4))
+                    .append("' stroke='").append(col).append("' stroke-opacity='0.28' stroke-width='1.4' fill='none'/>");
+        }
+        // 24 个随机小噪点
+        for (int i = 0; i < 24; i++) {
+            String col = RUOYI_PALETTE[rnd.nextInt(RUOYI_PALETTE.length)];
+            sb.append("<circle cx='").append(rnd.nextInt(6, w - 6)).append("' cy='").append(rnd.nextInt(5, h - 5))
+                    .append("' r='").append(rnd.nextBoolean() ? "1.1" : "1.6")
+                    .append("' fill='").append(col).append("' fill-opacity='0.32'/>");
+        }
+        // 逐字符独立配色与微倾旋转（防 OCR 又保持清晰易读）
+        int len = text.length();
+        double step = (w - 22.0) / Math.max(len, 1);
+        for (int i = 0; i < len; i++) {
+            char ch = text.charAt(i);
+            double cx = 11 + step * (i + 0.5);
+            double cy = 27 + rnd.nextInt(-3, 4);
+            int deg = rnd.nextInt(-14, 15);
+            String col = RUOYI_PALETTE[rnd.nextInt(RUOYI_PALETTE.length)];
+            sb.append("<text x='").append(String.format("%.1f", cx))
+                    .append("' y='").append(String.format("%.1f", cy))
+                    .append("' text-anchor='middle' font-family='Consolas,Menlo,monospace' font-size='21' font-weight='800' fill='")
+                    .append(col).append("' transform='rotate(").append(deg).append(' ')
+                    .append(String.format("%.1f", cx)).append(' ').append(String.format("%.1f", cy))
+                    .append(")'>").append(escapeXml(ch)).append("</text>");
+        }
+        sb.append("</svg>");
+        return sb.toString();
+    }
+
+    private String escapeXml(char c) {
+        return switch (c) {
+            case '<' -> "&lt;";
+            case '>' -> "&gt;";
+            case '&' -> "&amp;";
+            default -> String.valueOf(c);
+        };
     }
 
     /** 主动登出：将当前 AccessToken 与 RefreshToken 写入黑名单 */

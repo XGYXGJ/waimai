@@ -75,6 +75,7 @@ public class DataInitializer implements CommandLineRunner {
         m.setBusinessHours("09:00-21:00");
         m.setMinOrderAmount(new BigDecimal("20.00"));
         m.setDeliveryFee(new BigDecimal("3.00"));
+        m.setFullReductionJson("[{\"threshold\":30,\"reduce\":5},{\"threshold\":50,\"reduce\":10}]");
         m.setRating(new BigDecimal("4.8"));
         m.setMonthlySales(1250);
         m.setOpenStatus(1);
@@ -170,6 +171,9 @@ public class DataInitializer implements CommandLineRunner {
         putIfAbsent("pay.mock.fail_rate", "0", "模拟支付失败率(0~1)，用于演示支付异常分支");
         putIfAbsent("pay.mock.delay_ms", "2000", "模拟收银台处理时长(毫秒)");
         putIfAbsent("pay.cashier.base_url", "", "扫码收银台地址前缀，留空则自动探测局域网IP");
+        // 若依（RuoYi-Vue）规范登录图形验证码开关与类型（管理端「系统参数」实时生效）
+        putIfAbsent("sys.account.captchaEnabled", "true", "是否开启账号登录图形验证码（true=开启 / false=关闭）");
+        putIfAbsent("sys.account.captchaType", "math", "登录验证码类型（math=算术运算 / char=4位字母数字）");
     }
 
     private void putIfAbsent(String key, String value, String desc) {

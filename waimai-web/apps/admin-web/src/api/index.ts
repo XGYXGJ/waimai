@@ -1,7 +1,18 @@
 import { get, put, del, post } from '@waimai/shared';
 
-export const apiLogin = (phone: string, password: string, remember = false) =>
-  post<{ accessToken: string; refreshToken: string }>('/auth/login', { phone, password, remember });
+export const apiLogin = (
+  phone: string,
+  password: string,
+  remember = false,
+  captchaId?: string,
+  captchaCode?: string
+) =>
+  post<{ accessToken: string; refreshToken: string }>('/auth/login', {
+    phone,
+    password,
+    remember,
+    ...(captchaId ? { captchaId, captchaCode } : {}),
+  });
 
 export const apiDashboard = () => get('/admin/dashboard');
 

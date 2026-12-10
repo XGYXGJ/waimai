@@ -9,6 +9,23 @@
       <van-cell-group inset>
         <van-field v-model="phone" label="手机号" placeholder="请输入手机号" type="tel" />
         <van-field v-model="password" label="密码" placeholder="请输入密码" type="password" />
+        <van-field
+          v-if="captchaEnabled"
+          v-model="captchaCode"
+          label="验证码"
+          :placeholder="captchaType === 'char' ? '请输入右侧4位字符' : '请输入右侧算式结果'"
+          maxlength="6"
+        >
+          <template #button>
+            <img
+              v-if="captchaImage"
+              :src="captchaImage"
+              alt="点击刷新验证码"
+              style="height: 34px; border-radius: 6px; cursor: pointer; display: block"
+              @click="refreshCaptcha"
+            />
+          </template>
+        </van-field>
       </van-cell-group>
       <div class="remember-row">
         <van-checkbox v-model="remember" checked-color="var(--rider-primary)">
@@ -33,10 +50,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast } from 'vant';
-import { setAuth, buildBrandLogoSvg } from '@waimai/shared';
+import { setAuth, apiCaptcha, buildBrandLogoSvg } from '@waimai/shared';
 import { apiLogin, apiRegister } from '@/api';
 
 const brandLogoSvg = buildBrandLogoSvg('rider', 68);
@@ -45,20 +62,49 @@ const router = useRouter();
 const phone = ref('');
 const password = ref('');
 const remember = ref(true);
+const captchaEnabled = ref(false);
+const captchaType = ref('math');
+const captchaId = ref('');
+const captchaCode = ref('');
+const captchaImage = ref('');
 const showRegister = ref(false);
 
 const regPhone = ref('');
 const regPassword = ref('');
 const regNickname = ref('');
 
-async function login() {
+async function refreshCaptcha() {
   try {
-    const res = await apiLogin(phone.value, password.value, remember.value);
+    const res = await apiCaptcha();
+    captchaEnabled.value = !!res?.captchaEnabled;
+    captchaType.value = res?.captchaType || 'math';
+    captchaId.value = res?.captchaId || '';
+    captchaImage.value = res?.image || '';
+    captchaCode.value = '';
+  } catch {}
+}
+
+onMounted(refreshCaptcha);
+
+async function login() {
+  if (captchaEnabled.value && !captchaCode.value.trim()) {
+    showToast('请输入图形验证码');
+    return;
+  }
+  try {
+    const res = await apiLogin(
+      phone.value,
+      password.value,
+      remember.value,
+      captchaEnabled.value ? captchaId.value : undefined,
+      captchaEnabled.value ? captchaCode.value : undefined
+    );
     setAuth(res.accessToken, res.refreshToken);
     showToast('登录成功');
     router.replace('/');
   } catch (e: any) {
     showToast(e.message);
+    await refreshCaptcha();
   }
 }
 

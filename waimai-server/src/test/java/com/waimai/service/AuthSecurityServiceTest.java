@@ -28,8 +28,8 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 /**
- * 账号安全闭环单元测试：
- * 覆盖 SVG 算术验证码、连续失败锁定、改密吊销全端历史 Token、主动登出拉黑及刷新拒收。
+ * 账号安全闭环与若依风格验证码开关单元测试：
+ * 覆盖开关启停、math/char 双模式、连续失败锁定、改密吊销全端历史 Token、主动登出拉黑及刷新拒收。
  */
 @ExtendWith(MockitoExtension.class)
 class AuthSecurityServiceTest {
@@ -38,6 +38,7 @@ class AuthSecurityServiceTest {
     @Mock private MerchantMapper merchantMapper;
     @Mock private RiderMapper riderMapper;
     @Mock private TokenBlacklistService tokenBlacklistService;
+    @Mock private SysConfigService sysConfigService;
     @Mock private StringRedisTemplate redis;
     @Mock private ValueOperations<String, String> valueOps;
 
@@ -53,16 +54,62 @@ class AuthSecurityServiceTest {
         ReflectionTestUtils.setField(jwtUtil, "refreshTtlDays", 7L);
 
         lenient().when(redis.opsForValue()).thenReturn(valueOps);
-        authService = new AuthService(userMapper, merchantMapper, riderMapper, jwtUtil, tokenBlacklistService, redis);
+        lenient().when(sysConfigService.get(AuthService.KEY_CAPTCHA_ENABLED)).thenReturn("true");
+        lenient().when(sysConfigService.get(AuthService.KEY_CAPTCHA_TYPE)).thenReturn("math");
+        authService = new AuthService(
+                userMapper, merchantMapper, riderMapper, jwtUtil,
+                tokenBlacklistService, sysConfigService, redis
+        );
     }
 
     @Test
-    @DisplayName("生成图形算术验证码返回 SVG DataURL 并写入 Redis")
-    void generateCaptcha_success() {
+    @DisplayName("开启验证码时生成若依风格 math 与 char 两种 SVG 验证码并写入 Redis")
+    void generateCaptcha_mathAndChar() {
+        Map<String, Object> mathCap = authService.generateCaptcha();
+        assertEquals(Boolean.TRUE, mathCap.get("captchaEnabled"));
+        assertEquals("math", mathCap.get("captchaType"));
+        assertNotNull(mathCap.get("captchaId"));
+        assertTrue(String.valueOf(mathCap.get("image")).startsWith("data:image/svg+xml;base64,"));
+
+        when(sysConfigService.get(AuthService.KEY_CAPTCHA_TYPE)).thenReturn("char");
+        Map<String, Object> charCap = authService.generateCaptcha();
+        assertEquals(Boolean.TRUE, charCap.get("captchaEnabled"));
+        assertEquals("char", charCap.get("captchaType"));
+        assertTrue(String.valueOf(charCap.get("image")).startsWith("data:image/svg+xml;base64,"));
+        verify(valueOps, times(2)).set(startsWith("auth:captcha:"), anyString(), eq(Duration.ofMinutes(5)));
+    }
+
+    @Test
+    @DisplayName("管理端关闭验证码开关时返回 captchaEnabled=false 且登录免验证码")
+    void captchaDisabled_skipsVerification() {
+        when(sysConfigService.get(AuthService.KEY_CAPTCHA_ENABLED)).thenReturn("false");
         Map<String, Object> cap = authService.generateCaptcha();
-        assertNotNull(cap.get("captchaId"));
-        assertTrue(String.valueOf(cap.get("image")).startsWith("data:image/svg+xml;base64,"));
-        verify(valueOps).set(startsWith("auth:captcha:"), anyString(), eq(Duration.ofMinutes(5)));
+        assertEquals(Boolean.FALSE, cap.get("captchaEnabled"));
+        assertNull(cap.get("image"));
+
+        // 预览模式（preview=true）即使关闭开关也返回样式图供管理端预览
+        Map<String, Object> preview = authService.generateCaptcha(true);
+        assertEquals(Boolean.FALSE, preview.get("captchaEnabled"));
+        assertTrue(String.valueOf(preview.get("image")).startsWith("data:image/svg+xml;base64,"));
+
+        User u = new User();
+        u.setId(101L);
+        u.setPhone("13800000001");
+        u.setRole("USER");
+        u.setStatus(1);
+        u.setPasswordHash(encoder.encode("123456"));
+        when(userMapper.selectOne(any())).thenReturn(u);
+
+        Map<String, Object> res = authService.login("13800000001", "123456", false, null, null);
+        assertNotNull(res.get("accessToken"));
+    }
+
+    @Test
+    @DisplayName("开启验证码开关时未传验证码直接拒绝登录")
+    void login_requiresCaptchaWhenEnabled() {
+        BizException ex = assertThrows(BizException.class,
+                () -> authService.login("13800000001", "123456", false, null, null));
+        assertTrue(ex.getMessage().contains("验证码"));
     }
 
     @Test
@@ -77,18 +124,8 @@ class AuthSecurityServiceTest {
     }
 
     @Test
-    @DisplayName("连续错误 3 次后未传验证码被拦截要求输入验证码")
-    void login_requiresCaptchaAfterThreeFailures() {
-        when(valueOps.get("auth:fail:13800000001")).thenReturn("3");
-        BizException ex = assertThrows(BizException.class,
-                () -> authService.login("13800000001", "123456", false, null, null));
-        assertTrue(ex.getMessage().contains("验证码"));
-    }
-
-    @Test
     @DisplayName("错误验证码一次性消费并拒绝登录")
     void login_wrongCaptchaRejected() {
-        when(valueOps.get("auth:fail:13800000001")).thenReturn("3");
         when(valueOps.get("auth:captcha:cid-1")).thenReturn("9");
         BizException ex = assertThrows(BizException.class,
                 () -> authService.login("13800000001", "123456", false, "cid-1", "10"));

@@ -17,7 +17,7 @@
           v-model="captchaCode"
           name="captchaCode"
           label="验证码"
-          placeholder="请输入右侧算式结果"
+          :placeholder="captchaType === 'char' ? '请输入右侧4位字符' : '请输入右侧算式结果'"
           maxlength="6"
           :rules="[{ required: true, message: '请输入验证码' }]"
         >
@@ -26,7 +26,7 @@
               v-if="captchaImage"
               :src="captchaImage"
               alt="点击刷新验证码"
-              style="height:32px;border-radius:6px;cursor:pointer;display:block;"
+              style="height:34px;border-radius:6px;cursor:pointer;display:block;"
               @click="refreshCaptcha"
             />
           </template>
@@ -55,7 +55,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, onMounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { showToast } from 'vant';
 import { setAuth, apiCaptcha, buildBrandLogoSvg } from '@waimai/shared';
@@ -68,6 +68,7 @@ const route = useRoute();
 const phone = ref('');
 const password = ref('');
 const needCaptcha = ref(false);
+const captchaType = ref('math');
 const captchaId = ref('');
 const captchaCode = ref('');
 const captchaImage = ref('');
@@ -82,13 +83,17 @@ const regNickname = ref('');
 async function refreshCaptcha() {
   try {
     const res = await apiCaptcha();
-    captchaId.value = res.captchaId;
-    captchaImage.value = res.image;
+    needCaptcha.value = !!res?.captchaEnabled;
+    captchaType.value = res?.captchaType || 'math';
+    captchaId.value = res?.captchaId || '';
+    captchaImage.value = res?.image || '';
     captchaCode.value = '';
   } catch {
     /* ignore */
   }
 }
+
+onMounted(refreshCaptcha);
 
 async function onLogin() {
   try {
@@ -105,12 +110,7 @@ async function onLogin() {
   } catch (e: any) {
     const msg = e?.message || '登录失败';
     showToast(msg);
-    if (msg.includes('验证码')) {
-      needCaptcha.value = true;
-      await refreshCaptcha();
-    } else if (needCaptcha.value) {
-      await refreshCaptcha();
-    }
+    await refreshCaptcha();
   }
 }
 

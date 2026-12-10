@@ -221,9 +221,15 @@ export function post<T = any>(url: string, data?: any, config?: AxiosRequestConf
   return instance.post(url, data, config) as unknown as Promise<T>;
 }
 
-/** 获取图形算术验证码 */
-export function apiCaptcha(): Promise<{ captchaId: string; image: string; expireSeconds: number }> {
-  return get('/auth/captcha');
+/** 获取若依风格图形验证码（含管理端开关状态 captchaEnabled 与类型 math/char） */
+export function apiCaptcha(preview = false): Promise<{
+  captchaEnabled: boolean;
+  captchaType: 'math' | 'char' | string;
+  captchaId?: string;
+  image?: string;
+  expireSeconds?: number;
+}> {
+  return get('/auth/captcha', preview ? { preview: true } : undefined);
 }
 
 /** 登录态安全修改密码（后端同步吊销历史全部 Token） */

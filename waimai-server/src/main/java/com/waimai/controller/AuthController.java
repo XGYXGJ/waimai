@@ -22,13 +22,20 @@ public class AuthController {
     private static final int AUTH_RATE_LIMIT = 10;
     private static final int AUTH_RATE_WINDOW_SECONDS = 60;
 
+    /** 验证码刷新限流放宽到每分钟 60 次，避免频繁点击换一张误触发登录限流 */
+    private static final int CAPTCHA_RATE_LIMIT = 60;
+
     private final AuthService authService;
     private final RateLimitUtil rateLimitUtil;
 
     @GetMapping("/captcha")
-    public R<Map<String, Object>> captcha(HttpServletRequest request) {
-        checkRate(request, "captcha");
-        return R.ok(authService.generateCaptcha());
+    public R<Map<String, Object>> captcha(@RequestParam(defaultValue = "false") boolean preview,
+                                          HttpServletRequest request) {
+        String ip = RateLimitUtil.clientIp(request);
+        if (!rateLimitUtil.allow("rl:captcha:" + ip, CAPTCHA_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS)) {
+            throw new BizException(ResultCode.TOO_MANY_REQUESTS, "刷新过于频繁，请稍后再试");
+        }
+        return R.ok(authService.generateCaptcha(preview));
     }
 
     @PostMapping("/register")

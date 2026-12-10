@@ -368,4 +368,4 @@ npm run build:nginx     # 子路径构建（/、/rider/、/merchant/、/admin/�
 - [x] 账号安全闭环（SVG 算术验证码、5 次失败锁定、改密吊销历史 Token、主动登出黑名单）
 - [x] Swagger / OpenAPI 3 在线文档（`/swagger-ui.html`）、管理端审计操作日志、CSV 报表导出与全屏指挥大屏
 - [x] 接入 GitHub Actions 自动化 CI（Maven 单测 + 前端模板静态校验 + 四端根路径与 Nginx 子路径构建）
-- [x] 零成本一键公网 HTTPS 四端演示隧道（`start-demo-tunnel.ps1` + 聚合网关 + 扫码收银台公网自适应）
+- [x] 零成本一键公网 HTTPS 四端演示隧道（`.\start-demo-tunnel.ps1 ` + 聚合网关 + 扫码收银台公网自适应）

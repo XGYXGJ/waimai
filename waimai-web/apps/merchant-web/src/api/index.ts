@@ -1,7 +1,18 @@
 import { get, post, put, http, type Order, type Dish } from '@waimai/shared';
 
-export const apiLogin = (phone: string, password: string, remember = false) =>
-  post<{ accessToken: string; refreshToken: string }>('/auth/login', { phone, password, remember });
+export const apiLogin = (
+  phone: string,
+  password: string,
+  remember = false,
+  captchaId?: string,
+  captchaCode?: string
+) =>
+  post<{ accessToken: string; refreshToken: string }>('/auth/login', {
+    phone,
+    password,
+    remember,
+    ...(captchaId ? { captchaId, captchaCode } : {}),
+  });
 
 export const apiRegister = (data: { phone: string; password: string; nickname?: string; role: string }) =>
   post('/auth/register', data);
