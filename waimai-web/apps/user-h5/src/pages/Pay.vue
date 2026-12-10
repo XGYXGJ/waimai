@@ -202,6 +202,23 @@ async function refreshStatus() {
   }
 }
 
+function resolveCashierUrl(rawUrl: string): string {
+  if (!rawUrl) return '';
+  try {
+    const parsed = new URL(rawUrl, window.location.origin);
+    const curHost = window.location.hostname;
+    const isLocalCur = curHost === 'localhost' || curHost === '127.0.0.1';
+    const isLocalRaw = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+    // 公网隧道 / 局域网 IP 访问时，把后端默认的 localhost 收银台地址自动替换为当前访问域名
+    if (!isLocalCur && isLocalRaw) {
+      return `${window.location.origin}${parsed.pathname}${parsed.search}${parsed.hash}`;
+    }
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
 async function pay() {
   if (expired.value || paying.value) return;
   paying.value = true;
@@ -209,7 +226,7 @@ async function pay() {
     // 创建支付单：订单状态由网关回调驱动，本页展示二维码并轮询支付结果
     const res: any = await apiOrderPay(orderId);
     tradeNo.value = res?.tradeNo || '';
-    payUrl.value = res?.payUrl || '';
+    payUrl.value = resolveCashierUrl(res?.payUrl || '');
     try {
       qrDataUrl.value = payUrl.value
         ? await QRCode.toDataURL(payUrl.value, { width: 220, margin: 1 })

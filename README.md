@@ -49,7 +49,7 @@
 | :---: | :---: | :---: | :---: |
 | **小饿外卖** (`:5173`) | **小饿骑手** (`:5174`) | **小饿商户** (`:5175`) | **小饿智控** (`:5176`) |
 | Vant 4 · 暖橙主题 | Vant 4 · 极速绿/蓝主题 | Element Plus · macOS 风格 | Element Plus · 系统蓝控制台 |
-| 定位选址 · 附近筛选 · 商品富详情<br/>多店独立购物车 · 领券大厅<br/>扫码收银台 · 骑手实时追踪<br/>AI 智能客服 · 三方 IM 与售后 | 首页定位确认与地图选点<br/>隐私脱敏抢单大厅 & 可展开备注<br/>本人/商家/客户三方信息卡<br/>高德分段骑行路线 & 模拟骑行 | 实时来单语音/弹窗与接单出餐<br/>菜品富详情/多图/套餐抽屉编辑<br/>关键词 CPC 竞价 & 星选周榜<br/>流量归因面板 & ECharts 销量预测 | 经营数据大屏 & 商家/骑手审核<br/>评价治理与 AI 情感筛选<br/>AI 模型池拖拽排序 & 探活熔断<br/>三方分账结算 & OSS 同步管理 |
+| 定位选址 · 附近筛选 · 商品富详情<br/>多规格选配 · 店铺满减 · 领券大厅<br/>多店独立购物车 · 扫码收银台<br/>骑手实时追踪 · AI 客服 · 三方 IM | 首页定位确认与地图选点<br/>隐私脱敏抢单大厅 & 可展开备注<br/>本人/商家/客户三方信息卡<br/>高德分段骑行路线 & 模拟骑行 | 实时来单语音/弹窗与接单出餐<br/>菜品富详情/多图/多规格抽屉编辑<br/>店铺满减 · 关键词 CPC 竞价 & 星选<br/>流量归因 · 销量预测 · 订单 CSV 导出 | 经营看板 & 暗色全屏指挥大屏<br/>商家/骑手审核 · 评价治理 · 审计日志<br/>AI 模型池拖拽排序 & 探活熔断<br/>三方分账结算导出 & OSS 同步管理 |
 | 演示号 `13800000001` / `123456` | 演示号 `13800000003` / `123456` | 演示号 `13800000002` / `123456` | 演示号 `admin` / `admin123` |
 
 ---
@@ -57,8 +57,8 @@
 ## ✨ 核心亮点
 
 ### 🛒 1. 高可靠交易与多店独立购物车
-- **多店独立购物车**：基于 Redis Hash 按 `merchantId` 隔离存储与分组，支持跨店自由加购、按店分组结算与单店清空，互不干扰。
-- **动态计价与超距拦截**：按「商家 → 收货地址」真实距离计算配送费（起步费 + 超距计价 + 15 元默认封顶），超配送范围地址自动禁选并引导切换最近可用地址。
+- **多店独立购物车与多规格 SKU**：基于 Redis Hash 按 `merchantId` 隔离存储与分组，支持跨店自由加购、按店分组结算与单店清空；支持菜品可选多规格组（份量 / 辣度 / 加料）按规格独立成行并由服务端防篡改核算加价。
+- **动态计价、店铺满减与超距拦截**：按「商家 → 收货地址」真实距离计算配送费（起步费 + 超距计价 + 15 元默认封顶），支持店铺多档满减自动匹配最高档并与优惠券协同抵扣，超配送范围地址自动禁选并引导切换最近可用地址。
 - **高并发防超卖与三层幂等**：下单通过 **Redis + Lua** 原子扣库存（异常自动回补 + 定时 DB 对账）；`client_token` 结合 Redis 占位锁 + 前置反查 + MySQL 唯一索引杜绝重复下单。
 - **双超时自动闭环**：
   - **15 分钟未支付自动取消**：RabbitMQ 延迟死信队列 + 每分钟定时扫描双保险；
@@ -80,10 +80,11 @@
 - **模型池动态治理与三级降级**：支持在管理端动态配置 DeepSeek / OpenAI 兼容端点 / 本地 Ollama、拖拽调整优先级与一键探活；单节点故障自动触发 **60s 冷却熔断** 无缝切备用模型，全池不可用时毫秒级回退兜底话术，保证点餐主链路零阻塞。
 - **智能经营辅助**：集成 **Holt 阻尼双指数平滑** 销量预测（ECharts 可视化，MAE 较旧基线降低 **68.1%**）与评价异步情感分析。
 
-### 💬 5. 三方实时 IM、可插拔存储与极速开发体验
+### 💬 5. 三方实时 IM、安全闭环、可插拔存储与极速演示体验
 - **用户-商家-骑手三方频道**：支持文本、图片、订单卡片与售后工单流转，支付后至送达后 15 天内可随时沟通，历史记录永久保存。
+- **账号安全闭环 & 在线契约文档**：内置 SVG 算术验证码（连续输错 3 次自动触发）、连续 5 次密码错误锁定 10 分钟、主动登出 Token 黑名单、修改密码全端历史凭证吊销；集成 **Swagger / OpenAPI 3**（`/swagger-ui.html`）与 GitHub Actions 自动化 CI。
 - **可插拔对象存储**：通过 `ObjectStorageProvider` 抽象默认支持阿里云 OSS 优先 + 本地 `uploads/` 双写兜底，配套前端全局图片裂图兜底与管理端一键同步。
-- **一键式本地开发**：启动 `WaimaiApplication` 自动前置拉起 Docker `redis` / `rabbitmq`、执行 `SchemaInitializer` 增量建表校验、初始化演示数据并自动启动四端 Vite Dev Server。
+- **一键式开发与零成本公网 HTTPS 演示**：启动 `WaimaiApplication` 自动前置拉起 Docker `redis` / `rabbitmq`、校验增量表结构并启动四端 Vite Dev Server；配套 `start-demo-tunnel.ps1` 一键聚合四端并签发免费公网 HTTPS 演示地址（支持手机扫码支付与真实 GPS 定位）。
 
 ---
 
@@ -242,6 +243,26 @@ mvn -pl waimai-server spring-boot:run
 > **开箱即用的自动化生命周期**：运行 `WaimaiApplication` 后，后端会自动前置拉起 Docker 中的 `redis` 与 `rabbitmq`、校验增量表结构并自动启动四端 Vite Dev Server（`5173 ~ 5176`），关闭后端时同步回收容器与前端进程。可通过 `application.yml` 中的 `waimai.deps.auto-start` 与 `waimai.frontend.auto-start` 按需关闭。
 
 <details>
+<summary>🌐 零成本一键公网 HTTPS 演示隧道（免服务器 / 手机扫码 & GPS 定位）</summary>
+
+只需本机启动后端 `WaimaiApplication`（监听 `8081`），在仓库根目录运行一条 PowerShell 命令即可把四端与 Swagger 聚合为一个**免费公网 HTTPS 网址**（手机可直接打开体验真实高德 GPS 定位、WebSocket 推送与扫码支付）：
+
+```powershell
+# 默认自动模式：优先 Cloudflare Tunnel，若共享代理出口遇 429 自动秒切 localhost.run SSH HTTPS 隧道
+.\start-demo-tunnel.ps1
+
+# 直接走内置 OpenSSH 通道（2 秒出链接，免装额外客户端）
+.\start-demo-tunnel.ps1 -Provider ssh
+
+# 修改过前端代码时顺带重新按子路径打包
+.\start-demo-tunnel.ps1 -Rebuild
+```
+
+启动后终端会打印同一个公网 HTTPS 域名下的全部 5 个入口（`/`、`/rider/`、`/merchant/`、`/admin/`、`/swagger-ui/index.html`），按 `Ctrl+C` 结束演示并自动释放本地聚合网关端口。
+
+</details>
+
+<details>
 <summary>🐳 单独调试某一端 / 生产模式 Docker Compose 一键部署</summary>
 
 **单独启动前端某一端：**
@@ -276,28 +297,30 @@ docker compose up -d --build
 
 ```text
 waimai/
+├─ .github/workflows/ci.yml          # GitHub Actions CI（后端单测 + 前端模板校验 + 四端双模式构建）
 ├─ pom.xml                           # Maven 多模块父工程（waimai-ai-tool + waimai-server）
 ├─ waimai-ai-tool/                   # AI 业务工具框架（12 工具 + 动态卡片 DTO + 权限与审计）
 ├─ waimai-server/                    # Spring Boot 3 后端（业务域 / 推荐营销 / 原生 Java AI 引擎 / WS）
 │  └─ src/main/java/com/waimai/
 │     ├─ ai/                         # 原生 Java AI 引擎、模型池熔断、Prompt、UserCF/ItemCF 批处理
 │     ├─ client/                     # 高德地图 Web 客户端（地理编码/骑行规划）、模拟支付客户端
-│     ├─ config/                     # 启动前置依赖/前端生命周期管理、SchemaInitializer 增量守卫
-│     ├─ controller/ & service/      # 订单、多店购物车、骑手、商户、竞价、流量归因、IM、推荐
+│     ├─ config/                     # 启动前置依赖/前端生命周期管理、OpenApiConfig、SchemaInitializer
+│     ├─ controller/ & service/      # 订单、多店多规格购物车、满减、骑手、商户、竞价、流量、IM、安全鉴权
 │     ├─ job/                        # 定时任务（15min 未支付取消、30min 未接单退款、库存对账、骑手广播）
 │     └─ storage/                    # 可插拔对象存储（ObjectStorageProvider / AliyunOss / HybridStorage）
 ├─ waimai-web/                       # Vue 3 + TypeScript 前端 Monorepo (npm workspaces)
-│  ├─ packages/shared/               # 四端共享：Axios 拦截、JWT 续期、WS 客户端、高德与定位、品牌 SVG
+│  ├─ packages/shared/               # 四端共享：Axios 拦截、JWT 续期/注销、CSV 导出、WS、高德与品牌 SVG
 │  └─ apps/
 │     ├─ user-h5/                    # 用户端 H5 (:5173)
 │     ├─ rider-h5/                   # 骑手端 H5 (:5174)
 │     ├─ merchant-web/               # 商户端 Web (:5175)
-│     └─ admin-web/                  # 管理端 Web (:5176)
-├─ sql/                              # 主业务 DDL、模块增量迁移脚本与演示数据
-├─ tools/                            # 压测脚本、推荐/销量回测脚本、AI 降级验证与 OSS 同步脚本
+│     └─ admin-web/                  # 管理端 Web (:5176，含全屏指挥大屏与审计日志)
+├─ sql/                              # 全量一键建表 init_full.sql、历史增量脚本与演示数据
+├─ tools/                            # 四端聚合网关 demo_gateway.mjs、压测/回测/AI 降级验证与 OSS 同步脚本
 ├─ docs/                             # 完整设计文档、用例清单、AI 工具手册与性能实测报告
-├─ docker-compose.yml                # 容器编排（MySQL / Redis / RabbitMQ / Server / Nginx）
-└─ nginx.conf                        # 生产环境四端静态路由与反向代理配置
+├─ start-demo-tunnel.ps1             # 一键开启零成本公网 HTTPS 四端演示隧道（Cloudflare + SSH 双通道容灾）
+├─ docker-compose.yml                # 容器编排（MySQL 自动初始化 / Redis / RabbitMQ / Server / Nginx）
+└─ nginx.conf                        # 生产环境四端静态路由、Swagger 与反向代理配置
 ```
 
 </details>
@@ -305,16 +328,17 @@ waimai/
 ### 常用测试与构建命令
 
 ```bash
-# 运行后端全量单元测试（waimai-ai-tool + waimai-server）
+# 运行后端全量单元测试（waimai-ai-tool 25 项 + waimai-server 59 项，共 84 项）
 mvn test -pl waimai-server -am
 
-# 构建四端前端生产包
+# 前端模板静态引用校验 + 四端生产构建
 cd waimai-web
-npm run build -w apps/user-h5
-npm run build -w apps/rider-h5
-npm run build -w apps/merchant-web
-npm run build -w apps/admin-web
+npm run check:refs      # 扫描全部 .vue 模板未定义变量引用
+npm run build           # 根路径构建（适合独立域名部署）
+npm run build:nginx     # 子路径构建（/、/rider/、/merchant/、/admin/，适配 Docker Nginx 与演示隧道）
 ```
+
+> 本地开发启动后端后，可直接访问在线接口文档：`http://localhost:8081/swagger-ui.html`。
 
 ---
 
@@ -344,3 +368,4 @@ npm run build -w apps/admin-web
 - [x] 账号安全闭环（SVG 算术验证码、5 次失败锁定、改密吊销历史 Token、主动登出黑名单）
 - [x] Swagger / OpenAPI 3 在线文档（`/swagger-ui.html`）、管理端审计操作日志、CSV 报表导出与全屏指挥大屏
 - [x] 接入 GitHub Actions 自动化 CI（Maven 单测 + 前端模板静态校验 + 四端根路径与 Nginx 子路径构建）
+- [x] 零成本一键公网 HTTPS 四端演示隧道（`start-demo-tunnel.ps1` + 聚合网关 + 扫码收银台公网自适应）
