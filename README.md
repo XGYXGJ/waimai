@@ -220,24 +220,13 @@ OSS_ACCESS_KEY_SECRET=your_oss_access_key_secret
 
 ### 2. 初始化数据库
 
-创建 `waimai` 数据库并导入基础 SQL（后端启动时 `SchemaInitializer` 会自动校验补齐增量表/列，`DataInitializer` 会在空库首次启动时自动生成演示账号与默认参数）：
-
-<details>
-<summary>🗄️ 点击展开数据库初始化 SQL 命令</summary>
+项目已整合全量幂等建表脚本 `sql/init_full.sql`（包含全部 37 张最新表结构与索引，且已挂载进 `docker-compose.yml`）：
 
 ```bash
-mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS waimai DEFAULT CHARACTER SET utf8mb4;"
-mysql -u root -p waimai < sql/waimai.sql
-mysql -u root -p waimai < sql/ai_model_init.sql
-mysql -u root -p waimai < sql/im_init.sql
-mysql -u root -p waimai < sql/im_rider_init.sql
-mysql -u root -p waimai < sql/pay_init.sql
-mysql -u root -p waimai < sql/bid_hall_init.sql
-mysql -u root -p waimai < sql/shop_traffic_init.sql
-mysql -u root -p waimai < sql/dish_favorite_init.sql
+mysql -u root -p < sql/init_full.sql
 ```
 
-</details>
+后端启动时 `SchemaInitializer` 仍会自动做增量表/列校验，`DataInitializer` 会在空库首次启动时自动生成演示账号与默认参数。
 
 ### 3. 一键启动开发环境（推荐）
 
@@ -268,12 +257,12 @@ npm run dev:admin     # 管理端 Web    http://localhost:5176
 **生产模式 Docker 一键部署：**
 
 ```bash
-# 1. 构建四端前端静态资源
-cd waimai-web && npm install && npm run build && cd ..
+# 1. 按 Nginx 子路径（/、/rider/、/merchant/、/admin/）一键构建四端前端静态资源
+cd waimai-web && npm install && npm run build:nginx && cd ..
 
-# 2. 启动全套容器（生产配置自动关闭本地 dev 自动拉起钩子）
+# 2. 启动全套容器（生产配置自动监听 8080 并关闭本地 dev 自动拉起钩子）
 docker compose up -d --build
-# 访问入口：http://localhost (用户端) | /rider | /merchant | /admin
+# 访问入口：http://localhost (用户端) | /rider/ | /merchant/ | /admin/ | /swagger-ui/index.html
 ```
 
 </details>
@@ -351,5 +340,7 @@ npm run build -w apps/admin-web
 - [x] 骑手端首页定位确认、脱敏抢单大厅、三方信息卡与高德分段骑行路径规划
 - [x] 纯 Java 原生 AI 引擎（12 工具 + 动态卡片 + 二次确认 + 三级降级熔断）
 - [x] 可替换式阿里云 OSS + 本地双写混合存储
-- [ ] 引入多规格 SKU（辣度 / 甜度 / 加料）与套餐自由组合
-- [ ] 接入 GitHub Actions 自动化 CI（Maven 单测 + 四端 Vite 构建校验）
+- [x] 引入菜品多规格 SKU（份量 / 辣度 / 加料服务端加价）与店铺多档满减活动
+- [x] 账号安全闭环（SVG 算术验证码、5 次失败锁定、改密吊销历史 Token、主动登出黑名单）
+- [x] Swagger / OpenAPI 3 在线文档（`/swagger-ui.html`）、管理端审计操作日志、CSV 报表导出与全屏指挥大屏
+- [x] 接入 GitHub Actions 自动化 CI（Maven 单测 + 前端模板静态校验 + 四端根路径与 Nginx 子路径构建）

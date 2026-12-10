@@ -25,6 +25,12 @@ public class AuthController {
     private final AuthService authService;
     private final RateLimitUtil rateLimitUtil;
 
+    @GetMapping("/captcha")
+    public R<Map<String, Object>> captcha(HttpServletRequest request) {
+        checkRate(request, "captcha");
+        return R.ok(authService.generateCaptcha());
+    }
+
     @PostMapping("/register")
     public R<Map<String, Object>> register(@RequestBody WebDTO.RegisterReq req, HttpServletRequest request) {
         checkRate(request, "register");
@@ -34,7 +40,13 @@ public class AuthController {
     @PostMapping("/login")
     public R<Map<String, Object>> login(@RequestBody WebDTO.LoginReq req, HttpServletRequest request) {
         checkRate(request, "login");
-        return R.ok(authService.login(req.getPhone(), req.getPassword(), Boolean.TRUE.equals(req.getRemember())));
+        return R.ok(authService.login(
+                req.getPhone(),
+                req.getPassword(),
+                Boolean.TRUE.equals(req.getRemember()),
+                req.getCaptchaId(),
+                req.getCaptchaCode()
+        ));
     }
 
     @PostMapping("/refresh")
@@ -42,9 +54,35 @@ public class AuthController {
         return R.ok(authService.refresh(req.getRefreshToken()));
     }
 
+    @PostMapping("/logout")
+    public R<Void> logout(@RequestBody(required = false) WebDTO.LogoutReq req, HttpServletRequest request) {
+        String bearer = extractBearer(request);
+        authService.logout(bearer, req == null ? null : req.getRefreshToken());
+        return R.ok();
+    }
+
+    @PostMapping("/change-password")
+    public R<Void> changePassword(@RequestBody WebDTO.ChangePasswordReq req, HttpServletRequest request) {
+        authService.changePassword(
+                UserContext.userId(),
+                req.getOldPassword(),
+                req.getNewPassword(),
+                extractBearer(request)
+        );
+        return R.ok();
+    }
+
     @GetMapping("/me")
     public R<Map<String, Object>> me() {
         return R.ok(authService.me(UserContext.userId()));
+    }
+
+    private String extractBearer(HttpServletRequest request) {
+        String header = request.getHeader("Authorization");
+        if (header != null && header.startsWith("Bearer ")) {
+            return header.substring(7);
+        }
+        return null;
     }
 
     /** IP 维度限流：挡撞库与批量注册；Redis 不可用时由 RateLimitUtil 自动放行 */

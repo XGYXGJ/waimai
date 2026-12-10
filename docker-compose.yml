@@ -9,7 +9,9 @@ services:
       MYSQL_ROOT_PASSWORD: waimai123
       MYSQL_DATABASE: waimai
     ports: ["3307:3306"]
-    volumes: ["./data/mysql:/var/lib/mysql"]
+    volumes:
+      - "./data/mysql:/var/lib/mysql"
+      - "./sql/init_full.sql:/docker-entrypoint-initdb.d/01-init-full.sql:ro"
     command: --character-set-server=utf8mb4 --collation-server=utf8mb4_general_ci
 
   redis:

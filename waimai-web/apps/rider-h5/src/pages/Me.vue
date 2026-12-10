@@ -51,11 +51,26 @@
       <van-cell title="在途订单" :value="`${info?.inFlightOrders ?? 0} 单`" />
       <van-cell title="售后工单（只读）" is-link @click="openTickets" />
       <van-cell title="订单沟通" is-link @click="router.push('/')" />
+      <van-cell title="修改密码" is-link @click="openPwdSheet" />
     </van-cell-group>
 
     <div class="logout-wrap">
       <van-button round block plain type="danger" @click="doLogout">退出登录</van-button>
     </div>
+
+    <van-popup v-model:show="showPwd" position="bottom" round :style="{ padding: '18px 16px 24px' }">
+      <div style="font-size:16px;font-weight:700;text-align:center;margin-bottom:12px;">修改登录密码</div>
+      <van-cell-group inset>
+        <van-field v-model="pwdForm.oldPassword" type="password" label="原密码" placeholder="请输入原密码" />
+        <van-field v-model="pwdForm.newPassword" type="password" label="新密码" placeholder="至少 6 位新密码" />
+        <van-field v-model="pwdForm.confirmPassword" type="password" label="确认密码" placeholder="再次输入新密码" />
+      </van-cell-group>
+      <div style="margin:16px 12px 0;">
+        <van-button round block type="primary" color="var(--rider-primary)" :loading="savingPwd" @click="submitChangePassword">
+          确认修改
+        </van-button>
+      </div>
+    </van-popup>
 
     <van-action-sheet v-model:show="tickets" title="与我相关的售后工单" cancel-text="关闭">
       <div class="ticket-sheet">
@@ -80,7 +95,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast, showConfirmDialog } from 'vant';
-import { clearAuth, getToken, parseJwt } from '@waimai/shared';
+import { clearAuth, logoutServer, apiChangePassword, getToken, parseJwt } from '@waimai/shared';
 import { apiRiderInfo, apiImTickets, apiSetOnline } from '@/api';
 
 const router = useRouter();
@@ -146,14 +161,46 @@ async function loadTickets() {
   }
 }
 
+const showPwd = ref(false);
+const savingPwd = ref(false);
+const pwdForm = ref({ oldPassword: '', newPassword: '', confirmPassword: '' });
+
+function openPwdSheet() {
+  pwdForm.value = { oldPassword: '', newPassword: '', confirmPassword: '' };
+  showPwd.value = true;
+}
+
+async function submitChangePassword() {
+  if (!pwdForm.value.oldPassword || pwdForm.value.newPassword.length < 6) {
+    showToast('请输入原密码，且新密码至少 6 位');
+    return;
+  }
+  if (pwdForm.value.newPassword !== pwdForm.value.confirmPassword) {
+    showToast('两次输入的新密码不一致');
+    return;
+  }
+  savingPwd.value = true;
+  try {
+    await apiChangePassword(pwdForm.value.oldPassword, pwdForm.value.newPassword);
+    showPwd.value = false;
+    clearAuth();
+    showToast('密码已修改，请重新登录');
+    router.replace('/login');
+  } catch (e: any) {
+    showToast(e?.message || '修改失败');
+  } finally {
+    savingPwd.value = false;
+  }
+}
+
 async function doLogout() {
   try {
     await showConfirmDialog({ title: '退出登录', message: '确定要退出当前骑手账号吗？' });
   } catch {
     return; // 用户取消
   }
-  clearAuth();
-  showToast('已退出');
+  await logoutServer();
+  showToast('已安全退出');
   router.replace('/login');
 }
 

@@ -11,7 +11,9 @@
     "dev:rider": "npm run dev -w apps/rider-h5",
     "dev:merchant": "npm run dev -w apps/merchant-web",
     "dev:admin": "npm run dev -w apps/admin-web",
-    "build": "npm run build -w apps/user-h5 && npm run build -w apps/rider-h5 && npm run build -w apps/merchant-web && npm run build -w apps/admin-web"
+    "build": "npm run build -w apps/user-h5 && npm run build -w apps/rider-h5 && npm run build -w apps/merchant-web && npm run build -w apps/admin-web",
+    "build:nginx": "node -e \"const {execSync}=require('child_process');for(const [w,b] of [['apps/user-h5','/'],['apps/rider-h5','/rider/'],['apps/merchant-web','/merchant/'],['apps/admin-web','/admin/']]){console.log('>>> building',w,'with base',b);execSync('npm run build -w '+w,{stdio:'inherit',env:{...process.env,VITE_BASE:b}});}\"",
+    "check:refs": "python check_undefined_refs.py"
   },
   "dependencies": {
     "@esbuild/win32-x64": "^0.21.5",

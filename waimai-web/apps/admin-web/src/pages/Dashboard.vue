@@ -42,7 +42,10 @@
           <template #header>
             <div class="hd">
               <span>收入构成（今日 · 本月 · 累计）</span>
-              <el-button size="small" type="primary" plain @click="$router.push('/income')">查看收入结算</el-button>
+              <div style="display:flex;gap:8px;">
+                <el-button size="small" type="success" plain @click="$router.push('/screen')">进入全屏大屏</el-button>
+                <el-button size="small" type="primary" plain @click="$router.push('/income')">查看收入结算</el-button>
+              </div>
             </div>
           </template>
           <div class="income-grid">

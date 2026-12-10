@@ -40,7 +40,11 @@
               <span>范围 {{ merchant.deliveryRadiusKm }} km</span>
             </template>
           </div>
-          <div class="shop-coupons" v-if="shopCoupons.length">
+          <div class="shop-coupons" v-if="fullReductionTags.length || shopCoupons.length">
+            <span class="shop-coupon-tag" v-for="(tag, idx) in fullReductionTags" :key="'fr-' + idx">
+              <van-icon name="fire-o" size="11" />
+              {{ tag }}
+            </span>
             <span class="shop-coupon-tag" v-for="c in shopCoupons.slice(0, 3)" :key="c.couponId || c.id">
               <van-icon name="coupon-o" size="11" />
               {{ couponTagText(c) }}
@@ -116,7 +120,17 @@
               <span v-if="d.originalPrice > d.price" class="discount-tag">{{ discountLabel(d) }}</span>
             </div>
             <div @click.stop>
+              <van-button
+                v-if="hasSpecs(d)"
+                size="mini"
+                round
+                type="primary"
+                color="var(--wm-primary)"
+                :disabled="merchant.openStatus !== 1"
+                @click="openSpecPicker(d)"
+              >选规格{{ cartQty(d.id) > 0 ? ` (${cartQty(d.id)})` : '' }}</van-button>
               <van-stepper
+                v-else
                 theme="round"
                 button-size="24"
                 :model-value="cartQty(d.id)"
@@ -159,6 +173,46 @@
         @click="goCart"
       >{{ gapToMin > 0 ? '未达起送价' : '去结算' }}</van-button>
     </div>
+
+    <!-- 菜品多规格选择弹窗 -->
+    <van-popup v-model:show="specPopupVisible" position="bottom" round :style="{ padding: '18px 16px 24px' }">
+      <div v-if="specDish">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px;">
+          <strong style="font-size:16px;">{{ specDish.name }}</strong>
+          <span style="font-size:18px;font-weight:700;color:var(--wm-primary);">¥{{ specComputedPrice.toFixed(2) }}</span>
+        </div>
+        <div v-for="(grp, gIdx) in activeSpecGroups" :key="gIdx" style="margin-bottom:14px;">
+          <div style="font-size:13px;color:#666;margin-bottom:8px;">{{ grp.name }}</div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            <button
+              v-for="(opt, oIdx) in grp.options"
+              :key="oIdx"
+              type="button"
+              @click="specSelected[grp.name] = opt"
+              :style="{
+                padding: '6px 14px',
+                borderRadius: '999px',
+                fontSize: '13px',
+                border: specSelected[grp.name]?.label === opt.label ? '1px solid var(--wm-primary)' : '1px solid #e5e7eb',
+                background: specSelected[grp.name]?.label === opt.label ? 'rgba(255, 87, 34, 0.1)' : '#f8f9fa',
+                color: specSelected[grp.name]?.label === opt.label ? 'var(--wm-primary)' : '#333',
+                cursor: 'pointer',
+              }"
+            >
+              {{ opt.label }}<span v-if="opt.delta > 0"> +¥{{ opt.delta }}</span>
+            </button>
+          </div>
+        </div>
+        <van-button
+          round
+          block
+          type="primary"
+          color="var(--wm-primary)"
+          :loading="specAdding"
+          @click="confirmAddSpec"
+        >加入购物车 · ¥{{ specComputedPrice.toFixed(2) }}</van-button>
+      </div>
+    </van-popup>
   </div>
 </template>
 
@@ -167,7 +221,7 @@ import { ref, computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showToast } from 'vant';
 import {
-  apiMerchantDetail, apiCartUpdate, apiCartList, apiMerchantReviews,
+  apiMerchantDetail, apiCartAdd, apiCartUpdate, apiCartList, apiMerchantReviews,
   apiToggleFavorite, apiToggleDishFavorite, apiFavoriteStatus,
 } from '@/api';
 import type { Dish } from '@waimai/shared';
@@ -254,6 +308,93 @@ function couponTagText(c: any) {
     return `满${Number(c.thresholdAmount || 0)}减${Number(c.discountAmount)}`;
   }
   return c.name || '店铺红包';
+}
+
+const fullReductionTags = computed(() => {
+  const raw = merchant.value?.fullReductionJson;
+  if (!raw) return [];
+  try {
+    const arr = JSON.parse(String(raw));
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter((x: any) => Number(x.threshold) > 0 && Number(x.reduce) > 0)
+      .sort((a: any, b: any) => Number(a.threshold) - Number(b.threshold))
+      .map((x: any) => `满${Number(x.threshold)}减${Number(x.reduce)}`);
+  } catch {
+    return [];
+  }
+});
+
+interface SpecOption { label: string; delta: number }
+interface SpecGroup { name: string; options: SpecOption[] }
+const specPopupVisible = ref(false);
+const specDish = ref<any>(null);
+const activeSpecGroups = ref<SpecGroup[]>([]);
+const specSelected = ref<Record<string, SpecOption>>({});
+const specAdding = ref(false);
+
+function parseDishSpecs(d: any): SpecGroup[] {
+  if (!d?.specsJson) return [];
+  try {
+    const arr = JSON.parse(String(d.specsJson));
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .map((g: any) => ({
+        name: String(g.name || ''),
+        options: Array.isArray(g.options)
+          ? g.options.map((o: any) => ({ label: String(o.label || ''), delta: Number(o.delta || 0) }))
+          : [],
+      }))
+      .filter((g: SpecGroup) => g.name && g.options.length > 0);
+  } catch {
+    return [];
+  }
+}
+
+function hasSpecs(d: any): boolean {
+  return parseDishSpecs(d).length > 0;
+}
+
+function openSpecPicker(d: any) {
+  const groups = parseDishSpecs(d);
+  if (!groups.length) return;
+  specDish.value = d;
+  activeSpecGroups.value = groups;
+  const init: Record<string, SpecOption> = {};
+  for (const g of groups) {
+    init[g.name] = g.options[0];
+  }
+  specSelected.value = init;
+  specPopupVisible.value = true;
+}
+
+const specComputedPrice = computed(() => {
+  if (!specDish.value) return 0;
+  let total = Number(specDish.value.price || 0);
+  for (const opt of Object.values(specSelected.value)) {
+    total += Number(opt?.delta || 0);
+  }
+  return total;
+});
+
+async function confirmAddSpec() {
+  if (!specDish.value || specAdding.value) return;
+  const specText = activeSpecGroups.value
+    .map((g) => specSelected.value[g.name]?.label)
+    .filter(Boolean)
+    .join(' / ');
+  specAdding.value = true;
+  try {
+    await apiCartAdd(specDish.value.id, 1, specText);
+    setQty(specDish.value.id, cartQty(specDish.value.id) + 1);
+    trackTrafficEvent({ merchantId, eventType: 'CART_ADD', source: entrySource, dishId: specDish.value.id });
+    specPopupVisible.value = false;
+    showToast(`已加入：${specDish.value.name}（${specText}）`);
+  } catch (e: any) {
+    showToast(e?.message || '加购失败');
+  } finally {
+    specAdding.value = false;
+  }
 }
 
 function jumpCategory(catId: number) {

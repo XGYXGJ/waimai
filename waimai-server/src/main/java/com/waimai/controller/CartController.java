@@ -22,14 +22,18 @@ public class CartController {
     }
 
     @PostMapping("/add")
-    public R<Void> add(@RequestParam Long dishId, @RequestParam(defaultValue = "1") Integer quantity) {
-        cartService.add(UserContext.userId(), dishId, quantity);
+    public R<Void> add(@RequestParam Long dishId,
+                       @RequestParam(defaultValue = "1") Integer quantity,
+                       @RequestParam(required = false) String specText) {
+        cartService.add(UserContext.userId(), dishId, quantity, specText);
         return R.ok();
     }
 
     @PostMapping("/update")
-    public R<Void> update(@RequestParam Long dishId, @RequestParam Integer quantity) {
-        cartService.updateQty(UserContext.userId(), dishId, quantity);
+    public R<Void> update(@RequestParam Long dishId,
+                          @RequestParam Integer quantity,
+                          @RequestParam(required = false) String specText) {
+        cartService.updateQty(UserContext.userId(), dishId, quantity, specText);
         return R.ok();
     }
 

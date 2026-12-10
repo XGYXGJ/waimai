@@ -45,6 +45,9 @@ public class Merchant {
 
     private BigDecimal packageFee;
 
+    /** 店铺满减规则 JSON 数组，如 [{"threshold":30,"reduce":5},{"threshold":50,"reduce":10}] */
+    private String fullReductionJson;
+
     private BigDecimal rating;
 
     private Integer monthlySales;

@@ -54,7 +54,12 @@
 
     <!-- 商家收入明细 -->
     <el-card style="margin-top: 16px">
-      <template #header>商家收入明细（按 GMV 倒序）</template>
+      <template #header>
+        <div class="hd">
+          <span>商家收入明细（按 GMV 倒序）</span>
+          <el-button size="small" type="success" plain :loading="exporting" @click="onExportCsv">导出结算表 CSV</el-button>
+        </div>
+      </template>
       <el-table :data="rows" v-loading="loading">
         <el-table-column prop="shopName" label="商家" min-width="160" />
         <el-table-column prop="orderCount" label="订单数" width="90" />
@@ -96,6 +101,8 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
+import { ElMessage } from 'element-plus';
+import { exportCsv } from '@waimai/shared';
 import { apiIncomeOverview, apiIncomeMerchants } from '@/api';
 
 const period = ref<'today' | 'week' | 'month' | 'total'>('today');
@@ -105,6 +112,7 @@ const total = ref(0);
 const page = ref(1);
 const size = ref(10);
 const loading = ref(false);
+const exporting = ref(false);
 
 const periodData = computed(() => overview.value?.[period.value] || null);
 const rule = computed(() => overview.value?.rule || {});
@@ -151,6 +159,35 @@ async function loadRows() {
 function onPage(p: number) {
   page.value = p;
   loadRows();
+}
+
+async function onExportCsv() {
+  exporting.value = true;
+  try {
+    const data: any = await apiIncomeMerchants(1, 500);
+    const list = data?.records || [];
+    if (!list.length) {
+      ElMessage.warning('暂无可导出的结算记录');
+      return;
+    }
+    const headers = ['商家名称', '已结算订单数', 'GMV（实付）', '商品额', '配送费', '商家实收', '平台抽成', '骑手收入'];
+    const csvRows = list.map((r: any) => [
+      r.shopName || '',
+      r.orderCount ?? 0,
+      num(r.gmv),
+      num(r.dishAmount),
+      num(r.deliveryFee),
+      num(r.merchantIncome),
+      num(r.platformIncome),
+      num(r.riderIncome),
+    ]);
+    exportCsv(`商家收入结算_${new Date().toISOString().slice(0, 10)}.csv`, headers, csvRows);
+    ElMessage.success(`已导出 ${list.length} 家商家结算数据`);
+  } catch (e: any) {
+    ElMessage.error(e?.message || '导出失败');
+  } finally {
+    exporting.value = false;
+  }
 }
 
 onMounted(() => {

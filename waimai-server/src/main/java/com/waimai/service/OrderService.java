@@ -101,10 +101,13 @@ public class OrderService {
                 : pricingService.deliveryFee(distanceKm == null ? 0 : distanceKm);
 
         BigDecimal packageFee = m.getPackageFee() == null ? BigDecimal.ZERO : m.getPackageFee();
-        BigDecimal discount = BigDecimal.ZERO;
+        PricingService.FullReductionResult fr = pricingService.calcFullReduction(m.getFullReductionJson(), dishAmount);
+        BigDecimal fullReductionAmount = fr.reduceAmount();
+        BigDecimal couponDiscount = BigDecimal.ZERO;
         // 默认选最优券（满足门槛的 maximum discount）
         List<Map<String, Object>> coupons = couponService.usable(userId, merchantId, dishAmount);
-        if (!coupons.isEmpty()) discount = (BigDecimal) coupons.get(0).get("discountedAmount");
+        if (!coupons.isEmpty()) couponDiscount = (BigDecimal) coupons.get(0).get("discountedAmount");
+        BigDecimal discount = fullReductionAmount.add(couponDiscount).min(dishAmount);
         BigDecimal pay = dishAmount.add(deliveryFee).add(packageFee).subtract(discount).max(BigDecimal.valueOf(0.01));
 
         Map<String, Object> resp = new LinkedHashMap<>();
@@ -117,6 +120,10 @@ public class OrderService {
         resp.put("dishAmount", dishAmount);
         resp.put("deliveryFee", deliveryFee);
         resp.put("packageFee", packageFee);
+        resp.put("fullReductionAmount", fullReductionAmount);
+        resp.put("fullReductionLabel", fr.label());
+        resp.put("fullReductionJson", m.getFullReductionJson());
+        resp.put("couponDiscount", couponDiscount);
         resp.put("discountAmount", discount);
         resp.put("payAmount", pay);
         resp.put("minOrderAmount", m.getMinOrderAmount());
@@ -249,18 +256,26 @@ public class OrderService {
             throw new BizException("未达到起送价 " + m.getMinOrderAmount() + " 元");
         }
 
-        // ---- Redis Lua 扣库存（失败回滚已扣项） ----
-        List<Long> deducted = new ArrayList<>();
+        // ---- Redis Lua 扣库存（按 dishId 汇总多规格数量，失败回滚已扣项） ----
+        Map<Long, Integer> dishTotalQty = new LinkedHashMap<>();
+        Map<Long, String> dishNames = new LinkedHashMap<>();
         for (Map<String, Object> item : items) {
-            long dishId = ((Number) item.get("dishId")).longValue();
-            int qty = ((Number) item.get("quantity")).intValue();
+            long did = ((Number) item.get("dishId")).longValue();
+            int q = ((Number) item.get("quantity")).intValue();
+            dishTotalQty.merge(did, q, Integer::sum);
+            dishNames.putIfAbsent(did, String.valueOf(item.get("dishName")));
+        }
+        List<Long> deducted = new ArrayList<>();
+        for (Map.Entry<Long, Integer> entry : dishTotalQty.entrySet()) {
+            long dishId = entry.getKey();
+            int qty = entry.getValue();
             long r = deductStock(dishId, qty);
             if (r != 0) {
                 for (Long d : deducted) {
-                    restoreStock(d, qtyOf(items, d));
+                    restoreStock(d, dishTotalQty.getOrDefault(d, 0));
                 }
                 throw new BizException(ResultCode.STOCK_NOT_ENOUGH,
-                        "「" + item.get("dishName") + "」库存不足");
+                        "「" + dishNames.getOrDefault(dishId, "菜品") + "」库存不足");
             }
             deducted.add(dishId);
         }
@@ -271,7 +286,7 @@ public class OrderService {
             // 关键：@Transactional 只回滚 MySQL，Redis 里已扣的库存不会自动回补。
             // 落库 / 发券 / 发 MQ 任何一步抛异常，这里手动把库存加回去，
             // 否则一次失败的下单会让库存永久少掉。
-            for (Long d : deducted) restoreStock(d, qtyOf(items, d));
+            for (Long d : deducted) restoreStock(d, dishTotalQty.getOrDefault(d, 0));
             throw ex;
         }
     }
@@ -280,12 +295,14 @@ public class OrderService {
     private Map<String, Object> persistOrder(Long userId, WebDTO.OrderCreateReq req, Merchant m,
                                              Address addr, List<Map<String, Object>> items,
                                              BigDecimal dishAmount, String clientToken, Double distanceKm) {
-        // ---- 优惠券校验 ----
-        BigDecimal discount = BigDecimal.ZERO;
+        // ---- 店铺满减 + 优惠券校验 ----
+        PricingService.FullReductionResult fr = pricingService.calcFullReduction(m.getFullReductionJson(), dishAmount);
+        BigDecimal couponDiscount = BigDecimal.ZERO;
         if (req.getUserCouponId() != null) {
             UserCouponMeta meta = loadCoupon(req.getUserCouponId(), userId, m.getId(), dishAmount);
-            discount = meta.discount;
+            couponDiscount = meta.discount;
         }
+        BigDecimal discount = fr.reduceAmount().add(couponDiscount).min(dishAmount);
 
         // ---- 距离计价 + 分账快照 ----
         BigDecimal deliveryFee = pricingService.deliveryFee(distanceKm == null ? 0 : distanceKm);
@@ -332,6 +349,10 @@ public class OrderService {
             oi.setImage((String) item.get("image"));
             oi.setPrice(new BigDecimal(String.valueOf(item.get("price"))));
             oi.setQuantity(((Number) item.get("quantity")).intValue());
+            Object specObj = item.get("specText");
+            if (specObj != null && !String.valueOf(specObj).isBlank()) {
+                oi.setSpecText(String.valueOf(specObj));
+            }
             orderItemMapper.insert(oi);
 
             // 行为埋点

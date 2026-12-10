@@ -166,6 +166,13 @@ def declared_names(script: str) -> set:
             part = part.strip().split(':')[-1].strip()
             if part and re.match(r'^[A-Za-z_$][\w$]*$', part):
                 names.add(part)
+    # defineProps<{ card: ... }>() 与 defineProps({ card: ... }) 注入的顶层 prop 变量
+    for pm in re.finditer(r'defineProps\s*<\s*\{([\s\S]*?)\}\s*>\s*\(', script):
+        for field in re.findall(r'^\s*([A-Za-z_$][\w$]*)\s*\??\s*:', pm.group(1), re.M):
+            names.add(field)
+    for pm in re.finditer(r'defineProps\s*\(\s*\{([\s\S]*?)\}\s*\)', script):
+        for field in re.findall(r'^\s*([A-Za-z_$][\w$]*)\s*:', pm.group(1), re.M):
+            names.add(field)
     # 组件名（import X from / import Vant 里的全局注册组件）
     names |= {'VanButton', 'VanTag', 'VanCell', 'VanCellGroup', 'VanIcon', 'VanEmpty',
               'VanNavBar', 'VanTabbar', 'VanTabbarItem', 'VanList', 'VanPullRefresh',

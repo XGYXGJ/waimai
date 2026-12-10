@@ -49,6 +49,26 @@
         <span class="field-hint">配送费由平台按「距离」动态计算，无需在此设置。当前规则：起步费 + 超里程费用，可在管理端「系统参数」调整。</span>
       </el-form-item>
       <el-form-item label="打包费"><el-input-number v-model="form.packageFee" :min="0" :precision="2" /></el-form-item>
+      <el-form-item label="店铺满减">
+        <div style="display:flex;flex-direction:column;gap:8px;width:100%;">
+          <div
+            v-for="(tier, idx) in fullReductionTiers"
+            :key="idx"
+            style="display:flex;align-items:center;gap:8px;"
+          >
+            <span>满</span>
+            <el-input-number v-model="tier.threshold" :min="1" :precision="0" size="small" style="width:110px" />
+            <span>元 减</span>
+            <el-input-number v-model="tier.reduce" :min="1" :precision="0" size="small" style="width:110px" />
+            <span>元</span>
+            <el-button size="small" link type="danger" @click="fullReductionTiers.splice(idx, 1)">删除</el-button>
+          </div>
+          <div>
+            <el-button size="small" plain @click="addReductionTier">+ 添加满减档位</el-button>
+            <span class="field-hint" style="margin-left:8px;">下单自动匹配最高一档满减，可与优惠券叠加</span>
+          </div>
+        </div>
+      </el-form-item>
       <el-form-item label="营业状态">
         <el-switch v-model="form.openStatus" :active-value="1" :inactive-value="0" />
       </el-form-item>
@@ -66,8 +86,26 @@ import { loadAmap, convertWgs84ToGcj02 } from '@waimai/shared';
 import { apiShopInfo, apiUpdateShop, apiUpload, apiCategoryOptions } from '@/api';
 
 const form = ref<any>({ openStatus: 1 });
+const fullReductionTiers = ref<{ threshold: number; reduce: number }[]>([]);
 const categoryOptions = ref<any[]>([]);
 const locating = ref(false);
+
+function addReductionTier() {
+  fullReductionTiers.value.push({ threshold: 30, reduce: 5 });
+}
+
+function parseReductionTiers(raw?: string) {
+  if (!raw) return [];
+  try {
+    const arr = JSON.parse(raw);
+    if (Array.isArray(arr)) {
+      return arr
+        .map((x: any) => ({ threshold: Number(x.threshold || 0), reduce: Number(x.reduce || 0) }))
+        .filter((x) => x.threshold > 0 && x.reduce > 0);
+    }
+  } catch {}
+  return [];
+}
 
 let map: any = null;
 let marker: any = null;
@@ -162,6 +200,10 @@ async function save() {
       minOrderAmount: form.value.minOrderAmount,
       deliveryRadiusKm: form.value.deliveryRadiusKm,
       packageFee: form.value.packageFee,
+      fullReductionJson: (() => {
+        const clean = fullReductionTiers.value.filter((t) => t.threshold > 0 && t.reduce > 0 && t.reduce < t.threshold);
+        return clean.length ? JSON.stringify(clean) : '';
+      })(),
       openStatus: form.value.openStatus,
     });
     ElMessage.success('保存成功');
@@ -177,6 +219,7 @@ onMounted(async () => {
   try {
     const data: any = await apiShopInfo();
     form.value = { ...data, openStatus: data.openStatus ?? 1 };
+    fullReductionTiers.value = parseReductionTiers(data.fullReductionJson);
   } catch {}
 
   // 加载地图

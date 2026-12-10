@@ -50,11 +50,19 @@ public class CartService {
         List<Map<String, Object>> allItems = new ArrayList<>();
         entries.forEach((k, v) -> {
             Map<String, Object> item = JsonUtil.fromJson((String) v, LinkedHashMap.class);
-            if (item != null) allItems.add(item);
+            if (item != null) {
+                item.putIfAbsent("cartKey", String.valueOf(k));
+                allItems.add(item);
+            }
         });
-        // 按 dishId 升序，保证每次返回顺序一致（Redis Hash 不保证顺序，否则确认订单页商品会乱跳）
-        allItems.sort((a, b) -> Long.compare(((Number) a.get("dishId")).longValue(),
-                ((Number) b.get("dishId")).longValue()));
+        // 按 dishId、cartKey 升序，保证每次返回顺序一致（含多规格条目）
+        allItems.sort((a, b) -> {
+            int c = Long.compare(((Number) a.get("dishId")).longValue(),
+                    ((Number) b.get("dishId")).longValue());
+            if (c != 0) return c;
+            return String.valueOf(a.getOrDefault("cartKey", "")).compareTo(
+                    String.valueOf(b.getOrDefault("cartKey", "")));
+        });
 
         if (merchantId != null) {
             List<Map<String, Object>> scoped = new ArrayList<>();
@@ -102,6 +110,7 @@ public class CartService {
             g.put("minOrderAmount", m != null && m.getMinOrderAmount() != null ? m.getMinOrderAmount() : BigDecimal.ZERO);
             g.put("deliveryFee", baseDeliveryFee);
             g.put("packageFee", m != null && m.getPackageFee() != null ? m.getPackageFee() : BigDecimal.ZERO);
+            g.put("fullReductionJson", m != null ? m.getFullReductionJson() : null);
             g.put("totalQty", sumQty(mItems));
             g.put("dishAmount", sumAmount(mItems));
             g.put("items", mItems);
@@ -128,6 +137,7 @@ public class CartService {
         // 配送费按距离动态算；这里还没选收货地址，先给「起步费」作为购物车里的预估
         resp.put("deliveryFee", pricingService.deliveryFee(0));
         resp.put("packageFee", m.getPackageFee() == null ? BigDecimal.ZERO : m.getPackageFee());
+        resp.put("fullReductionJson", m.getFullReductionJson());
     }
 
     private int sumQty(List<Map<String, Object>> items) {
@@ -154,36 +164,49 @@ public class CartService {
     public List<Map<String, Object>> listItems(Long userId) {
         var entries = redis.opsForHash().entries(key(userId));
         List<Map<String, Object>> items = new ArrayList<>();
-        entries.forEach((k, v) -> items.add(JsonUtil.fromJson((String) v, LinkedHashMap.class)));
+        entries.forEach((k, v) -> {
+            Map<String, Object> item = JsonUtil.fromJson((String) v, LinkedHashMap.class);
+            if (item != null) {
+                item.putIfAbsent("cartKey", String.valueOf(k));
+                items.add(item);
+            }
+        });
         return items;
     }
 
     public void add(Long userId, Long dishId, Integer quantity) {
+        add(userId, dishId, quantity, null);
+    }
+
+    public void add(Long userId, Long dishId, Integer quantity, String specText) {
         Dish dish = dishMapper.selectById(dishId);
         if (dish == null || dish.getStatus() != 1) throw new BizException("菜品不存在或已下架");
         Merchant m = merchantMapper.selectById(dish.getMerchantId());
         if (m == null || m.getOpenStatus() != 1) throw new BizException(ResultCode.SHOP_CLOSED, "店铺已打烊");
 
-        // 各店铺购物车相互独立，允许同一用户在不同店铺同时加购，下单时按 merchantId 单独结算与清理
-        String field = String.valueOf(dishId);
+        // 各店铺购物车相互独立；同一菜品不同规格通过 dishId#specText 独立成行
+        String normSpec = normalizeSpec(specText);
+        String field = cartField(dishId, normSpec);
         String raw = (String) redis.opsForHash().get(key(userId), field);
         int add = quantity == null || quantity < 1 ? 1 : quantity;
         int qty = raw == null ? 0 : ((Number) JsonUtil.fromJson(raw, LinkedHashMap.class).get("quantity")).intValue();
         qty = Math.min(qty + add, MAX_QTY);
-        writeItem(userId, field, dish, qty);
+        writeItem(userId, field, dish, qty, normSpec);
         // 只有「主动加入」才算兴趣信号；stepper 调数量不算，否则推荐埋点会被稀释
         userService.logBehavior(userId, dish.getMerchantId(), dishId, "CART");
     }
 
     /**
-     * 设置某菜品的数量（绝对数量，不是增量）。
+     * 设置某菜品（及可选规格）的数量（绝对数量，不是增量）。
      * quantity<=0 表示移除。
-     * <p>注意：前端 stepper 传过来的就是「目标数量」，所以这里必须是 set 语义。
-     * 旧实现走的是 /cart/add（增量），导致 stepper 从 1 点到 2 时后端变成 1+2=3，
-     * 前端显示 2、实际下单 3，金额对不上。
      */
     public void updateQty(Long userId, Long dishId, Integer quantity) {
-        String field = String.valueOf(dishId);
+        updateQty(userId, dishId, quantity, null);
+    }
+
+    public void updateQty(Long userId, Long dishId, Integer quantity, String specText) {
+        String normSpec = normalizeSpec(specText);
+        String field = cartField(dishId, normSpec);
         if (quantity == null || quantity <= 0) {
             redis.opsForHash().delete(key(userId), field);
             return;
@@ -192,23 +215,38 @@ public class CartService {
         if (raw != null) {
             Dish dish = dishMapper.selectById(dishId);
             if (dish == null || dish.getStatus() != 1) throw new BizException("菜品不存在或已下架");
-            writeItem(userId, field, dish, Math.min(quantity, MAX_QTY));
+            writeItem(userId, field, dish, Math.min(quantity, MAX_QTY), normSpec);
             return;
         }
-        // 购物车还没有这道菜：等价于「首次加入 quantity 份」。
-        // 旧实现在这里直接 return，导致 stepper 从 0 拉到 1 静默失败。
-        add(userId, dishId, quantity);
+        add(userId, dishId, quantity, normSpec);
     }
 
-    /** 写入购物车条目，并顺手刷新名称/图片/价格（商家改价后购物车不会继续用旧价） */
-    private void writeItem(Long userId, String field, Dish dish, int qty) {
+    private String normalizeSpec(String specText) {
+        if (specText == null) return null;
+        String s = specText.trim();
+        return s.isEmpty() ? null : (s.length() > 180 ? s.substring(0, 180) : s);
+    }
+
+    private String cartField(Long dishId, String normSpec) {
+        return normSpec == null ? String.valueOf(dishId) : dishId + "#" + normSpec;
+    }
+
+    /** 写入购物车条目，并顺手刷新名称/图片/含规格加价的单价 */
+    private void writeItem(Long userId, String field, Dish dish, int qty, String normSpec) {
+        BigDecimal specDelta = pricingService.calcSpecDelta(dish.getSpecsJson(), normSpec);
+        BigDecimal unitPrice = (dish.getPrice() == null ? BigDecimal.ZERO : dish.getPrice()).add(specDelta);
         Map<String, Object> item = new LinkedHashMap<>();
+        item.put("cartKey", field);
         item.put("dishId", dish.getId());
         item.put("merchantId", dish.getMerchantId());
         item.put("dishName", dish.getName());
         item.put("image", dish.getImage());
-        item.put("price", dish.getPrice());
+        item.put("price", unitPrice);
         item.put("quantity", qty);
+        if (normSpec != null) {
+            item.put("specText", normSpec);
+            item.put("specDelta", specDelta);
+        }
         redis.opsForHash().put(key(userId), field, JsonUtil.toJson(item));
     }
 
@@ -216,11 +254,12 @@ public class CartService {
         redis.delete(key(userId));
     }
 
-    /** 移除某商家的全部菜品（下单成功后调用） */
+    /** 移除某商家的全部菜品（下单成功后调用，兼容带规格与无规格条目） */
     public void clearMerchant(Long userId, Long merchantId) {
         for (Map<String, Object> item : listItems(userId)) {
             if (String.valueOf(item.get("merchantId")).equals(String.valueOf(merchantId))) {
-                redis.opsForHash().delete(key(userId), String.valueOf(item.get("dishId")));
+                Object ck = item.get("cartKey");
+                redis.opsForHash().delete(key(userId), ck != null ? String.valueOf(ck) : String.valueOf(item.get("dishId")));
             }
         }
     }

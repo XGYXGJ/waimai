@@ -1,10 +1,13 @@
 package com.waimai.service;
 
+import com.waimai.common.util.JsonUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.List;
+import java.util.Map;
 
 /**
  * 计价与分账服务（平台侧统一口径）。
@@ -130,6 +133,96 @@ public class PricingService {
         BigDecimal platformIncome = goods.add(fee).subtract(merchantIncome).subtract(riderIncome);
 
         return new IncomeSplit(goods, merchantIncome, riderIncome, platformIncome, mr, rr);
+    }
+
+    /* ---------- 店铺满减 & 菜品多规格加价 ---------- */
+
+    public record FullReductionResult(BigDecimal reduceAmount, String label) { }
+
+    /**
+     * 解析店铺满减规则 JSON（如 [{"threshold":30,"reduce":5},{"threshold":50,"reduce":10}]），
+     * 按门槛降序匹配满足条件的最高一档满减。规则为空或非法时安全返回 0。
+     */
+    @SuppressWarnings("unchecked")
+    public FullReductionResult calcFullReduction(String fullReductionJson, BigDecimal dishAmount) {
+        if (fullReductionJson == null || fullReductionJson.isBlank() || dishAmount == null) {
+            return new FullReductionResult(BigDecimal.ZERO, null);
+        }
+        try {
+            List<?> rawList = JsonUtil.fromJson(fullReductionJson, List.class);
+            if (rawList == null || rawList.isEmpty()) {
+                return new FullReductionResult(BigDecimal.ZERO, null);
+            }
+            BigDecimal bestThreshold = BigDecimal.ZERO;
+            BigDecimal bestReduce = BigDecimal.ZERO;
+            for (Object item : rawList) {
+                if (!(item instanceof Map<?, ?> t)) continue;
+                Object thObj = t.get("threshold");
+                Object rdObj = t.get("reduce");
+                if (thObj == null || rdObj == null) continue;
+                BigDecimal th = new BigDecimal(String.valueOf(thObj));
+                BigDecimal rd = new BigDecimal(String.valueOf(rdObj));
+                if (th.compareTo(BigDecimal.ZERO) > 0
+                        && rd.compareTo(BigDecimal.ZERO) > 0
+                        && dishAmount.compareTo(th) >= 0
+                        && rd.compareTo(bestReduce) > 0) {
+                    bestThreshold = th;
+                    bestReduce = rd;
+                }
+            }
+            if (bestReduce.compareTo(BigDecimal.ZERO) > 0) {
+                BigDecimal capped = bestReduce.min(dishAmount).setScale(2, RoundingMode.HALF_UP);
+                String label = "满" + bestThreshold.stripTrailingZeros().toPlainString()
+                        + "减" + capped.stripTrailingZeros().toPlainString();
+                return new FullReductionResult(capped, label);
+            }
+        } catch (Exception ignored) {
+            // 规则格式异常时不影响正常下单
+        }
+        return new FullReductionResult(BigDecimal.ZERO, null);
+    }
+
+    /**
+     * 根据菜品 specsJson 与用户选择的规格文案（如 "大份 / 加卤蛋"）计算服务端加价金额，
+     * 杜绝前端篡改规格加价。
+     */
+    @SuppressWarnings("unchecked")
+    public BigDecimal calcSpecDelta(String specsJson, String specText) {
+        if (specsJson == null || specsJson.isBlank() || specText == null || specText.isBlank()) {
+            return BigDecimal.ZERO;
+        }
+        try {
+            List<?> rawGroups = JsonUtil.fromJson(specsJson, List.class);
+            if (rawGroups == null || rawGroups.isEmpty()) return BigDecimal.ZERO;
+            String[] chosen = specText.split("\\s*/\\s*");
+            BigDecimal delta = BigDecimal.ZERO;
+            for (String token : chosen) {
+                String label = token.trim();
+                if (label.isEmpty()) continue;
+                for (Object gObj : rawGroups) {
+                    if (!(gObj instanceof Map<?, ?> g)) continue;
+                    Object optsObj = g.get("options");
+                    if (!(optsObj instanceof List<?> opts)) continue;
+                    for (Object o : opts) {
+                        if (!(o instanceof Map<?, ?> optMap)) continue;
+                        Object optLabel = optMap.get("label");
+                        if (optLabel != null && label.equals(String.valueOf(optLabel).trim())) {
+                            Object dObj = optMap.get("delta");
+                            if (dObj != null) {
+                                BigDecimal d = new BigDecimal(String.valueOf(dObj));
+                                if (d.compareTo(BigDecimal.ZERO) > 0) {
+                                    delta = delta.add(d);
+                                }
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+            return delta.setScale(2, RoundingMode.HALF_UP);
+        } catch (Exception ignored) {
+            return BigDecimal.ZERO;
+        }
     }
 
     private static BigDecimal nz(BigDecimal v) {

@@ -1,5 +1,0 @@
-status: 200
-content_len: 0
-content: ''
-finish_reason: length
-usage: {"prompt_tokens": 41, "completion_tokens": 200, "total_tokens": 241, "prompt_tokens_details": {"cached_tokens": 0}, "completion_tokens_details": {"reasoning_tokens": 200}, "prompt_cache_hit_tokens": 0, "prompt_cache_miss_tokens": 41}

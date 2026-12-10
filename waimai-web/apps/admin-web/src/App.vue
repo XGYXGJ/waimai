@@ -31,6 +31,7 @@
         <el-menu :default-active="route.path" class="apple-menu" router>
           <el-menu-item index="/ai-models"><el-icon><Cpu /></el-icon><span>AI 模型</span></el-menu-item>
           <el-menu-item index="/recommend-monitor"><el-icon><DataAnalysis /></el-icon><span>推荐监控</span></el-menu-item>
+          <el-menu-item index="/operation-logs"><el-icon><Document /></el-icon><span>操作日志</span></el-menu-item>
           <el-menu-item index="/config"><el-icon><Setting /></el-icon><span>系统参数</span></el-menu-item>
         </el-menu>
       </div>
@@ -49,7 +50,8 @@
           </div>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item command="logout">退出登录</el-dropdown-item>
+              <el-dropdown-item command="password">修改密码</el-dropdown-item>
+              <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
@@ -63,16 +65,35 @@
     </el-container>
   </el-container>
   <router-view v-else />
+
+  <el-dialog v-model="pwdDialogVisible" title="修改管理员密码" width="420px" destroy-on-close>
+    <el-form label-width="84px">
+      <el-form-item label="原密码">
+        <el-input v-model="pwdForm.oldPassword" type="password" show-password placeholder="请输入原密码" />
+      </el-form-item>
+      <el-form-item label="新密码">
+        <el-input v-model="pwdForm.newPassword" type="password" show-password placeholder="至少 6 位新密码" />
+      </el-form-item>
+      <el-form-item label="确认密码">
+        <el-input v-model="pwdForm.confirmPassword" type="password" show-password placeholder="请再次输入新密码" />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button @click="pwdDialogVisible = false">取消</el-button>
+      <el-button type="primary" :loading="pwdSubmitting" @click="submitChangePassword">确认修改</el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import {
   Odometer, Shop, User, Van, List, Money, ChatDotRound,
-  TrendCharts, Setting, Cpu, DataAnalysis, ArrowDown, PieChart,
+  TrendCharts, Setting, Cpu, DataAnalysis, ArrowDown, PieChart, Document,
 } from '@element-plus/icons-vue';
 import { useRouter, useRoute } from 'vue-router';
-import { hasValidSession, clearAuth, buildBrandLogoSvg } from '@waimai/shared';
+import { ElMessage } from 'element-plus';
+import { hasValidSession, logoutServer, apiChangePassword, clearAuth, buildBrandLogoSvg } from '@waimai/shared';
 
 const brandLogoSvg = buildBrandLogoSvg('admin', 38);
 
@@ -92,6 +113,8 @@ const TITLE_MAP: Record<string, string> = {
   '/config': '系统参数',
   '/ai-models': 'AI 模型管理',
   '/recommend-monitor': '推荐系统监控',
+  '/operation-logs': '审计操作日志',
+  '/screen': '全屏指挥大屏',
 };
 
 const currentTitle = computed(() => TITLE_MAP[route.path] || '平台管理');
@@ -105,11 +128,44 @@ function syncAuth() {
 
 watch(() => route.fullPath, syncAuth, { immediate: true });
 
-const showShell = computed(() => route.path !== '/login' && loggedIn.value);
+const showShell = computed(() => route.path !== '/login' && route.path !== '/screen' && loggedIn.value);
 
-function handleCommand(cmd: string) {
-  if (cmd === 'logout') {
+const pwdDialogVisible = ref(false);
+const pwdSubmitting = ref(false);
+const pwdForm = ref({ oldPassword: '', newPassword: '', confirmPassword: '' });
+
+async function submitChangePassword() {
+  if (!pwdForm.value.oldPassword || pwdForm.value.newPassword.length < 6) {
+    ElMessage.warning('请输入原密码，且新密码至少 6 位');
+    return;
+  }
+  if (pwdForm.value.newPassword !== pwdForm.value.confirmPassword) {
+    ElMessage.warning('两次输入的新密码不一致');
+    return;
+  }
+  pwdSubmitting.value = true;
+  try {
+    await apiChangePassword(pwdForm.value.oldPassword, pwdForm.value.newPassword);
+    pwdDialogVisible.value = false;
     clearAuth();
+    syncAuth();
+    ElMessage.success('密码修改成功，请使用新密码重新登录');
+    router.replace('/login');
+  } catch (e: any) {
+    ElMessage.error(e?.message || '修改失败');
+  } finally {
+    pwdSubmitting.value = false;
+  }
+}
+
+async function handleCommand(cmd: string) {
+  if (cmd === 'password') {
+    pwdForm.value = { oldPassword: '', newPassword: '', confirmPassword: '' };
+    pwdDialogVisible.value = true;
+    return;
+  }
+  if (cmd === 'logout') {
+    await logoutServer();
     syncAuth();
     router.replace('/login');
   }

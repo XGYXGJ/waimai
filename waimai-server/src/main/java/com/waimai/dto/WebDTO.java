@@ -19,11 +19,26 @@ public class WebDTO {
         private String password;
         /** true = 「30 天免登录」（签发长期 refresh token）；不传 / false = 默认短期 */
         private Boolean remember;
+        /** 可选算术验证码 ID（连续密码错误 ≥ 3 次时必填） */
+        private String captchaId;
+        /** 可选算术验证码答案 */
+        private String captchaCode;
     }
 
     @Data
     public static class RefreshReq {
         private String refreshToken;
+    }
+
+    @Data
+    public static class LogoutReq {
+        private String refreshToken;
+    }
+
+    @Data
+    public static class ChangePasswordReq {
+        private String oldPassword;
+        private String newPassword;
     }
 
     @Data
@@ -83,6 +98,7 @@ public class WebDTO {
         private String merchantNote;
         private String detailImages;
         private String comboItems;
+        private String specsJson;
         private Integer isRecommend;
         private Integer status;
     }
@@ -209,6 +225,7 @@ public class WebDTO {
         /** 配送范围（km）；不传 = 沿用平台默认，传 0 视为「清空为默认」由服务端处理 */
         private Double deliveryRadiusKm;
         private Double packageFee;
+        private String fullReductionJson;
         private Integer openStatus;
     }
 

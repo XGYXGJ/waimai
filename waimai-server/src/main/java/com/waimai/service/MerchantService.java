@@ -317,6 +317,7 @@ public class MerchantService {
             }
         }
         if (req.getPackageFee() != null) m.setPackageFee(BigDecimal.valueOf(req.getPackageFee()));
+        if (req.getFullReductionJson() != null) m.setFullReductionJson(req.getFullReductionJson());
         if (req.getOpenStatus() != null) m.setOpenStatus(req.getOpenStatus());
         merchantMapper.updateById(m);
     }
@@ -389,6 +390,7 @@ public class MerchantService {
         vo.put("deliveryFee", pricingService.deliveryFee(km == null ? 0 : km));
         vo.put("deliveryRadiusKm", pricingService.radiusOf(m.getDeliveryRadiusKm()));
         vo.put("packageFee", m.getPackageFee());
+        vo.put("fullReductionJson", m.getFullReductionJson());
         vo.put("rating", m.getRating());
         vo.put("monthlySales", m.getMonthlySales());
         vo.put("openStatus", m.getOpenStatus());

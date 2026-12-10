@@ -139,7 +139,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast } from 'vant';
-import { clearAuth } from '@waimai/shared';
+import { logoutServer } from '@waimai/shared';
 import { useUserStore } from '@/stores/user';
 import { apiFavorites, apiUpdateProfile, apiUpload } from '@/api';
 
@@ -244,9 +244,9 @@ function goMerchant(merchantId: number) {
   router.push({ path: `/merchant/${merchantId}`, query: { source: 'DIRECT' } });
 }
 
-function logout() {
-  clearAuth();
-  showToast('已退出');
+async function logout() {
+  await logoutServer();
+  showToast('已安全退出');
   router.replace('/login');
 }
 

@@ -95,6 +95,7 @@ public class DishService {
         if (req.getMerchantNote() != null) d.setMerchantNote(req.getMerchantNote());
         if (req.getDetailImages() != null) d.setDetailImages(req.getDetailImages());
         if (req.getComboItems() != null) d.setComboItems(req.getComboItems());
+        if (req.getSpecsJson() != null) d.setSpecsJson(req.getSpecsJson());
         if (req.getIsRecommend() != null) d.setIsRecommend(req.getIsRecommend());
         if (req.getStatus() != null) d.setStatus(req.getStatus());
         if (d.getId() == null) {

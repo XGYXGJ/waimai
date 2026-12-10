@@ -6,6 +6,7 @@ import com.waimai.common.context.UserContext;
 import com.waimai.common.exception.BizException;
 import com.waimai.common.result.ResultCode;
 import com.waimai.common.util.JwtUtil;
+import com.waimai.service.TokenBlacklistService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.stereotype.Component;
@@ -18,9 +19,11 @@ import java.util.Arrays;
 public class AuthInterceptor implements HandlerInterceptor {
 
     private final JwtUtil jwtUtil;
+    private final TokenBlacklistService tokenBlacklistService;
 
-    public AuthInterceptor(JwtUtil jwtUtil) {
+    public AuthInterceptor(JwtUtil jwtUtil, TokenBlacklistService tokenBlacklistService) {
         this.jwtUtil = jwtUtil;
+        this.tokenBlacklistService = tokenBlacklistService;
     }
 
     @Override
@@ -44,7 +47,12 @@ public class AuthInterceptor implements HandlerInterceptor {
         if (parsed == null) {
             throw new BizException(ResultCode.UNAUTHORIZED, "登录已过期，请重新登录");
         }
-        UserContext.set(Long.valueOf(parsed[0]), parsed[1]);
+        Long uid = Long.valueOf(parsed[0]);
+        if (tokenBlacklistService.isBlacklisted(token)
+                || tokenBlacklistService.isRevokedByPasswordChange(uid, jwtUtil.issuedAt(token))) {
+            throw new BizException(ResultCode.UNAUTHORIZED, "登录凭证已失效，请重新登录");
+        }
+        UserContext.set(uid, parsed[1]);
 
         // 角色校验：方法级注解优先，其次类级
         RequireRole anno = method.getMethodAnnotation(RequireRole.class);

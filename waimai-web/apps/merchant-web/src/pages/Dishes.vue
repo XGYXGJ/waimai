@@ -185,6 +185,33 @@
             <el-button size="small" plain @click="addComboRow">+ 添加套餐明细（可选）</el-button>
           </div>
         </el-form-item>
+
+        <el-form-item label="可选规格">
+          <div class="combo-editor">
+            <div
+              v-for="(grp, gIdx) in specGroups"
+              :key="gIdx"
+              style="padding:10px;border:1px solid #ebeef5;border-radius:8px;margin-bottom:8px;background:#fafafa;"
+            >
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+                <el-input v-model="grp.name" size="small" placeholder="规格组名（如 份量 / 辣度）" style="flex:1" />
+                <el-button size="small" link type="danger" @click="specGroups.splice(gIdx, 1)">删组</el-button>
+              </div>
+              <div
+                v-for="(opt, oIdx) in grp.options"
+                :key="oIdx"
+                style="display:flex;align-items:center;gap:6px;margin-bottom:4px;"
+              >
+                <el-input v-model="opt.label" size="small" placeholder="选项（如 大份 / 微辣）" style="flex:1" />
+                <span style="font-size:12px;color:#909399;">加价¥</span>
+                <el-input-number v-model="opt.delta" :min="0" :precision="1" size="small" style="width:96px" />
+                <el-button size="small" link type="danger" @click="grp.options.splice(oIdx, 1)">删</el-button>
+              </div>
+              <el-button size="small" link type="primary" @click="grp.options.push({ label: '', delta: 0 })">+ 添加选项</el-button>
+            </div>
+            <el-button size="small" plain @click="addSpecGroup">+ 添加规格组（如份量/辣度/加料）</el-button>
+          </div>
+        </el-form-item>
       </el-form>
 
       <template #footer>
@@ -228,6 +255,7 @@ const editing = ref<any>(null);
 const form = ref<any>({});
 const detailImagesList = ref<string[]>([]);
 const comboList = ref<{ group: string; name: string; qty: string; desc?: string }[]>([]);
+const specGroups = ref<{ name: string; options: { label: string; delta: number }[] }[]>([]);
 const categoryForm = ref<any>({ name: '', sort: 0 });
 const saving = ref(false);
 const uploadingMain = ref(false);
@@ -274,6 +302,30 @@ function parseCombo(raw: any): { group: string; name: string; qty: string; desc?
   return [];
 }
 
+function parseSpecs(raw: any): { name: string; options: { label: string; delta: number }[] }[] {
+  if (!raw) return [];
+  try {
+    const parsed = Array.isArray(raw) ? raw : JSON.parse(String(raw));
+    if (Array.isArray(parsed)) {
+      return parsed
+        .map((g: any) => ({
+          name: String(g.name || ''),
+          options: Array.isArray(g.options)
+            ? g.options.map((o: any) => ({ label: String(o.label || ''), delta: Number(o.delta || 0) }))
+            : [],
+        }))
+        .filter((g) => g.name && g.options.length);
+    }
+  } catch {
+    /* ignore */
+  }
+  return [];
+}
+
+function addSpecGroup() {
+  specGroups.value.push({ name: '份量', options: [{ label: '标准份', delta: 0 }, { label: '大份', delta: 4 }] });
+}
+
 function openDish(d?: any) {
   editing.value = d || null;
   form.value = d
@@ -295,6 +347,7 @@ function openDish(d?: any) {
       };
   detailImagesList.value = parseImages(d?.detailImages);
   comboList.value = parseCombo(d?.comboItems);
+  specGroups.value = parseSpecs(d?.specsJson);
   showDish.value = true;
 }
 
@@ -344,6 +397,12 @@ async function saveDish() {
   saving.value = true;
   try {
     const cleanCombos = comboList.value.filter((x) => x.name && x.name.trim());
+    const cleanSpecs = specGroups.value
+      .map((g) => ({
+        name: g.name.trim(),
+        options: g.options.filter((o) => o.label && o.label.trim()).map((o) => ({ label: o.label.trim(), delta: Number(o.delta || 0) })),
+      }))
+      .filter((g) => g.name && g.options.length);
     await apiSaveDish({
       id: editing.value?.id,
       categoryId: form.value.categoryId,
@@ -360,6 +419,7 @@ async function saveDish() {
       merchantNote: form.value.merchantNote || '',
       detailImages: JSON.stringify(detailImagesList.value),
       comboItems: cleanCombos.length ? JSON.stringify(cleanCombos) : '',
+      specsJson: cleanSpecs.length ? JSON.stringify(cleanSpecs) : '',
       isRecommend: form.value.isRecommend ? 1 : 0,
     });
     ElMessage.success('菜品已保存');

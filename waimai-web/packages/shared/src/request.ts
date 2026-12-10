@@ -156,10 +156,21 @@ instance.interceptors.request.use(async (config) => {
   return config;
 });
 
+function getAppBasePath(): string {
+  const raw = (import.meta as any)?.env?.BASE_URL || '/';
+  return raw.endsWith('/') ? raw : `${raw}/`;
+}
+
 function redirectToLogin() {
-  if (window.location.pathname === '/login') return;
-  setRedirect(window.location.pathname + window.location.search);
-  window.location.href = '/login';
+  const base = getAppBasePath();
+  const loginPath = `${base}login`;
+  if (window.location.pathname === loginPath || window.location.pathname === '/login') return;
+  let relPath = window.location.pathname;
+  if (base !== '/' && relPath.startsWith(base)) {
+    relPath = '/' + relPath.slice(base.length);
+  }
+  setRedirect(relPath + window.location.search);
+  window.location.href = loginPath;
 }
 
 /** 业务错误：把后端 R.code 带出来，前端才能按错误类型分流处理（而不只是弹一句 msg） */
@@ -208,6 +219,30 @@ export function get<T = any>(url: string, params?: any, config?: AxiosRequestCon
 
 export function post<T = any>(url: string, data?: any, config?: AxiosRequestConfig): Promise<T> {
   return instance.post(url, data, config) as unknown as Promise<T>;
+}
+
+/** 获取图形算术验证码 */
+export function apiCaptcha(): Promise<{ captchaId: string; image: string; expireSeconds: number }> {
+  return get('/auth/captcha');
+}
+
+/** 登录态安全修改密码（后端同步吊销历史全部 Token） */
+export function apiChangePassword(oldPassword: string, newPassword: string): Promise<void> {
+  return post('/auth/change-password', { oldPassword, newPassword });
+}
+
+/** 主动向服务端注销并拉黑当前 Access/Refresh Token，随后清理本地登录态 */
+export async function logoutServer(): Promise<void> {
+  const rt = getRefreshToken();
+  try {
+    if (getToken() || rt) {
+      await instance.post('/auth/logout', { refreshToken: rt || undefined });
+    }
+  } catch {
+    // 即使网络异常或凭证已过期，也要保证清理本地登录态
+  } finally {
+    clearAuth();
+  }
 }
 
 export function put<T = any>(url: string, data?: any, config?: AxiosRequestConfig): Promise<T> {

@@ -15,10 +15,12 @@ const routes = [
   { path: '/config', component: () => import('@/pages/Config.vue') },
   { path: '/ai-models', component: () => import('@/pages/AiModels.vue') },
   { path: '/recommend-monitor', component: () => import('@/pages/RecommendMonitor.vue') },
+  { path: '/operation-logs', component: () => import('@/pages/OperationLogs.vue') },
+  { path: '/screen', component: () => import('@/pages/BigScreen.vue') },
 ];
 
 const router = createRouter({
-  history: createWebHistory(),
+  history: createWebHistory(import.meta.env.BASE_URL),
   routes,
   scrollBehavior(_to, _from, savedPosition) {
     return savedPosition || { top: 0 };

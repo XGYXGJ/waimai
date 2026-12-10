@@ -18,3 +18,27 @@ export function formatMoney(v?: number | string | null): string {
   if (n === null || n === undefined || Number.isNaN(n)) return '¥0.00';
   return `¥${n.toFixed(2)}`;
 }
+
+/** 通用 CSV 报表导出（带 UTF-8 BOM，Windows Excel 直接双击打开无中文乱码） */
+export function exportCsv(filename: string, headers: string[], rows: Array<Array<unknown>>): void {
+  const escapeCell = (val: unknown): string => {
+    const s = val === null || val === undefined ? '' : String(val);
+    if (/[",\r\n]/.test(s)) {
+      return '"' + s.replace(/"/g, '""') + '"';
+    }
+    return s;
+  };
+  const lines = [headers.map(escapeCell).join(',')];
+  for (const row of rows) {
+    lines.push(row.map(escapeCell).join(','));
+  }
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename.endsWith('.csv') ? filename : `${filename}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}

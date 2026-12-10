@@ -56,6 +56,7 @@
 
         <el-button type="primary" @click="onSearch">查询</el-button>
         <el-button plain @click="resetFilters">重置</el-button>
+        <el-button type="success" plain :loading="exporting" @click="onExportCsv">导出 CSV</el-button>
       </div>
 
       <div class="summary-bar">
@@ -364,6 +365,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { ArrowDown } from '@element-plus/icons-vue';
+import { exportCsv } from '@waimai/shared';
 import { apiOrders, apiOrderDetail, apiRefund } from '@/api';
 
 const viewMode = ref<'merchant' | 'flat'>('merchant');
@@ -375,6 +377,7 @@ const page = ref(1);
 const pageSize = computed(() => (viewMode.value === 'merchant' ? 40 : 15));
 
 const loading = ref(false);
+const exporting = ref(false);
 const total = ref(0);
 const records = ref<any[]>([]);
 const groups = ref<any[]>([]);
@@ -464,6 +467,47 @@ function resetFilters() {
   dateRange.value = null;
   page.value = 1;
   load();
+}
+
+async function onExportCsv() {
+  exporting.value = true;
+  try {
+    const res: any = await apiOrders({
+      status: status.value || undefined,
+      merchantId: merchantId.value,
+      keyword: keyword.value.trim() || undefined,
+      dateFrom: dateRange.value?.[0],
+      dateTo: dateRange.value?.[1],
+      page: 1,
+      size: 1000,
+    });
+    const list = res?.records || [];
+    if (!list.length) {
+      ElMessage.warning('当前筛选条件下没有可导出的订单');
+      return;
+    }
+    const headers = ['订单号', '状态', '商户', '顾客', '菜品金额', '配送费', '优惠金额', '用户实付', '商家实得', '骑手实得', '平台抽成', '下单时间'];
+    const data = list.map((o: any) => [
+      o.orderNo,
+      statusMap[o.status] || o.status,
+      o.merchantName || o.shopName || `#${o.merchantId}`,
+      o.userName || o.customerName || `#${o.userId}`,
+      money(o.dishAmount),
+      money(o.deliveryFee),
+      money(o.discountAmount),
+      money(o.payAmount),
+      money(o.merchantIncome),
+      money(o.riderIncome),
+      money(o.platformIncome),
+      fmtTime(o.createdAt),
+    ]);
+    exportCsv(`平台订单报表_${new Date().toISOString().slice(0, 10)}.csv`, headers, data);
+    ElMessage.success(`已导出 ${list.length} 笔订单`);
+  } catch (e: any) {
+    ElMessage.error(e?.message || '导出失败');
+  } finally {
+    exporting.value = false;
+  }
 }
 
 function onPage(p: number) {

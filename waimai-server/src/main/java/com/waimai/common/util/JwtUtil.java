@@ -64,6 +64,16 @@ public class JwtUtil {
         }
     }
 
+    /** 取 token 的签发时间；无效/已过期返回 null */
+    public Date issuedAt(String token) {
+        try {
+            return Jwts.parser().verifyWith(key()).build()
+                    .parseSignedClaims(token).getPayload().getIssuedAt();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private String gen(Long userId, String role, long ttlMillis) {
         Date now = new Date();
         return Jwts.builder()

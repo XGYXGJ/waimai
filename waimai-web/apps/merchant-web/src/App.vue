@@ -57,6 +57,7 @@
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item command="shop">店铺设置</el-dropdown-item>
+              <el-dropdown-item command="password">修改密码</el-dropdown-item>
               <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
             </el-dropdown-menu>
           </template>
@@ -71,13 +72,31 @@
     </el-container>
   </el-container>
   <router-view v-else />
+
+  <el-dialog v-model="pwdDialogVisible" title="修改登录密码" width="420px" destroy-on-close>
+    <el-form label-width="84px">
+      <el-form-item label="原密码">
+        <el-input v-model="pwdForm.oldPassword" type="password" show-password placeholder="请输入原密码" />
+      </el-form-item>
+      <el-form-item label="新密码">
+        <el-input v-model="pwdForm.newPassword" type="password" show-password placeholder="至少 6 位新密码" />
+      </el-form-item>
+      <el-form-item label="确认密码">
+        <el-input v-model="pwdForm.confirmPassword" type="password" show-password placeholder="请再次输入新密码" />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button @click="pwdDialogVisible = false">取消</el-button>
+      <el-button type="primary" :loading="pwdSubmitting" @click="submitChangePassword">确认修改</el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
-import { ElNotification } from 'element-plus';
-import { hasValidSession, clearAuth, get, WsClient, buildBrandLogoSvg } from '@waimai/shared';
+import { ElNotification, ElMessage } from 'element-plus';
+import { hasValidSession, logoutServer, apiChangePassword, clearAuth, get, WsClient, buildBrandLogoSvg } from '@waimai/shared';
 import { apiImSessions, apiImTickets, apiMerchantOrders } from '@/api';
 
 const brandLogoSvg = buildBrandLogoSvg('merchant', 38);
@@ -243,13 +262,46 @@ watch(() => route.path, () => {
   if (showShell.value) refreshBadges();
 });
 
-function handleCommand(cmd: string) {
+const pwdDialogVisible = ref(false);
+const pwdSubmitting = ref(false);
+const pwdForm = ref({ oldPassword: '', newPassword: '', confirmPassword: '' });
+
+async function submitChangePassword() {
+  if (!pwdForm.value.oldPassword || pwdForm.value.newPassword.length < 6) {
+    ElMessage.warning('请输入原密码，且新密码至少 6 位');
+    return;
+  }
+  if (pwdForm.value.newPassword !== pwdForm.value.confirmPassword) {
+    ElMessage.warning('两次输入的新密码不一致');
+    return;
+  }
+  pwdSubmitting.value = true;
+  try {
+    await apiChangePassword(pwdForm.value.oldPassword, pwdForm.value.newPassword);
+    pwdDialogVisible.value = false;
+    clearAuth();
+    syncAuth();
+    ElMessage.success('密码修改成功，请使用新密码重新登录');
+    router.replace('/login');
+  } catch (e: any) {
+    ElMessage.error(e?.message || '修改失败');
+  } finally {
+    pwdSubmitting.value = false;
+  }
+}
+
+async function handleCommand(cmd: string) {
   if (cmd === 'shop') {
     router.push('/shop');
     return;
   }
+  if (cmd === 'password') {
+    pwdForm.value = { oldPassword: '', newPassword: '', confirmPassword: '' };
+    pwdDialogVisible.value = true;
+    return;
+  }
   if (cmd === 'logout') {
-    clearAuth();
+    await logoutServer();
     syncAuth();
     router.replace('/login');
   }

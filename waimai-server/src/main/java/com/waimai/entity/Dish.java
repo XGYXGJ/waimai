@@ -56,6 +56,9 @@ public class Dish {
     /** 套餐内容明细 JSON 数组（每项含 group/name/qty/desc） */
     private String comboItems;
 
+    /** 可选多规格配置 JSON 数组（每项含 name + options[{label, delta}]） */
+    private String specsJson;
+
     private Integer isRecommend;
 
     private Integer status;

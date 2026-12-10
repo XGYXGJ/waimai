@@ -12,6 +12,25 @@
       <van-cell-group inset>
         <van-field v-model="phone" name="phone" label="手机号" placeholder="请输入手机号" type="tel" maxlength="11" :rules="[{ required: true, message: '请输入手机号' }]" />
         <van-field v-model="password" name="password" label="密码" placeholder="请输入密码" type="password" :rules="[{ required: true, message: '请输入密码' }]" />
+        <van-field
+          v-if="needCaptcha"
+          v-model="captchaCode"
+          name="captchaCode"
+          label="验证码"
+          placeholder="请输入右侧算式结果"
+          maxlength="6"
+          :rules="[{ required: true, message: '请输入验证码' }]"
+        >
+          <template #button>
+            <img
+              v-if="captchaImage"
+              :src="captchaImage"
+              alt="点击刷新验证码"
+              style="height:32px;border-radius:6px;cursor:pointer;display:block;"
+              @click="refreshCaptcha"
+            />
+          </template>
+        </van-field>
       </van-cell-group>
       <!-- 「30 天免登录」：勾选后后端签发 30 天有效期的 refresh token（硬过期，刷新不延长） -->
       <div class="remember-row">
@@ -39,7 +58,7 @@
 import { ref } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { showToast } from 'vant';
-import { setAuth, buildBrandLogoSvg } from '@waimai/shared';
+import { setAuth, apiCaptcha, buildBrandLogoSvg } from '@waimai/shared';
 import { apiLogin, apiRegister } from '@/api';
 
 const brandLogoSvg = buildBrandLogoSvg('user', 72);
@@ -48,6 +67,10 @@ const router = useRouter();
 const route = useRoute();
 const phone = ref('');
 const password = ref('');
+const needCaptcha = ref(false);
+const captchaId = ref('');
+const captchaCode = ref('');
+const captchaImage = ref('');
 const showRegister = ref(false);
 /** 勾选后 30 天内不用重复登录（默认勾选：C 端体验优先） */
 const remember = ref(true);
@@ -56,14 +79,38 @@ const regPhone = ref('');
 const regPassword = ref('');
 const regNickname = ref('');
 
+async function refreshCaptcha() {
+  try {
+    const res = await apiCaptcha();
+    captchaId.value = res.captchaId;
+    captchaImage.value = res.image;
+    captchaCode.value = '';
+  } catch {
+    /* ignore */
+  }
+}
+
 async function onLogin() {
   try {
-    const res = await apiLogin(phone.value, password.value, remember.value);
+    const res = await apiLogin(
+      phone.value,
+      password.value,
+      remember.value,
+      needCaptcha.value ? captchaId.value : undefined,
+      needCaptcha.value ? captchaCode.value : undefined
+    );
     setAuth(res.accessToken, res.refreshToken);
     showToast('登录成功');
     router.replace((route.query.redirect as string) || '/');
   } catch (e: any) {
-    showToast(e.message);
+    const msg = e?.message || '登录失败';
+    showToast(msg);
+    if (msg.includes('验证码')) {
+      needCaptcha.value = true;
+      await refreshCaptcha();
+    } else if (needCaptcha.value) {
+      await refreshCaptcha();
+    }
   }
 }
 

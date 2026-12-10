@@ -99,3 +99,9 @@ export const apiRecomputeRecommend = () => post<Record<string, any>>('/admin/rec
 export const apiStorageStatus = () => get<Record<string, any>>('/admin/storage/status');
 export const apiStorageSyncLocal = (overwrite = false) =>
   post<Record<string, any>>('/admin/storage/sync-local', null, { params: { overwrite } });
+
+// ---- 审计操作日志 & 推荐监控 ----
+export const apiOperationLogs = (params: { action?: string; page?: number; size?: number }) =>
+  get<Record<string, any>>('/admin/operation-logs', params);
+export const apiRecommendSourceStats = () => get<any[]>('/admin/recommend/source-stats');
+export const apiRecommendFunnel = () => get<Record<string, any>>('/admin/recommend/funnel');

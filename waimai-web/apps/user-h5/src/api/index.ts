@@ -2,8 +2,19 @@ import { get, post, put, del, type Merchant, type Dish, type Order, type Recomme
 
 // 认证
 // remember=true 时后端签发 30 天有效期的 refresh token（「30 天免登录」）
-export const apiLogin = (phone: string, password: string, remember = false) =>
-  post<{ accessToken: string; refreshToken: string }>('/auth/login', { phone, password, remember });
+export const apiLogin = (
+  phone: string,
+  password: string,
+  remember = false,
+  captchaId?: string,
+  captchaCode?: string
+) =>
+  post<{ accessToken: string; refreshToken: string }>('/auth/login', {
+    phone,
+    password,
+    remember,
+    ...(captchaId ? { captchaId, captchaCode } : {}),
+  });
 export const apiRegister = (data: any) => post('/auth/register', data);
 export const apiMe = () => get('/auth/me');
 export const apiUpdateProfile = (data: {
@@ -57,8 +68,10 @@ export const apiCartList = (merchantId?: number) =>
     deliveryFee?: number;
     packageFee?: number;
   }>('/cart', merchantId ? { merchantId } : {});
-export const apiCartAdd = (dishId: number, quantity = 1) => post('/cart/add', null, { params: { dishId, quantity } });
-export const apiCartUpdate = (dishId: number, quantity: number) => post('/cart/update', null, { params: { dishId, quantity } });
+export const apiCartAdd = (dishId: number, quantity = 1, specText?: string) =>
+  post('/cart/add', null, { params: specText ? { dishId, quantity, specText } : { dishId, quantity } });
+export const apiCartUpdate = (dishId: number, quantity: number, specText?: string) =>
+  post('/cart/update', null, { params: specText ? { dishId, quantity, specText } : { dishId, quantity } });
 export const apiCartClear = (merchantId?: number) =>
   del('/cart/clear', merchantId ? { params: { merchantId } } : undefined);
 

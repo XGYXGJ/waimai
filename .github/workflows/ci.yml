@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+jobs:
+  backend-test:
+    name: Backend Unit Tests (Java 17)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Run Maven tests
+        run: mvn -B test -pl waimai-server -am
+
+  frontend-build:
+    name: Frontend Checks & 4-App Builds (Node 20)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: waimai-web/package-lock.json
+      - name: Install dependencies
+        working-directory: waimai-web
+        run: npm ci
+      - name: Check Vue template undefined references
+        working-directory: waimai-web
+        run: python3 check_undefined_refs.py
+      - name: Build 4 apps (root base)
+        working-directory: waimai-web
+        run: npm run build
+      - name: Build 4 apps (Nginx subpath mode)
+        working-directory: waimai-web
+        run: npm run build:nginx

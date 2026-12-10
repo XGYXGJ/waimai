@@ -24,4 +24,7 @@ public class OrderItem {
     private BigDecimal price;
 
     private Integer quantity;
+
+    /** 下单选择的规格组合文案（如：大份 / 微辣） */
+    private String specText;
 }

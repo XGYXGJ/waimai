@@ -1,13 +1,16 @@
 <template>
   <div>
     <el-card>
-      <el-tabs v-model="activeStatus" @tab-change="onTabChange">
-        <el-tab-pane label="全部" name="" />
-        <el-tab-pane label="待接单" name="PAID" />
-        <el-tab-pane label="备餐中" name="ACCEPTED" />
-        <el-tab-pane label="配送中" name="DELIVERING" />
-        <el-tab-pane label="已完成" name="DELIVERED" />
-      </el-tabs>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+        <el-tabs v-model="activeStatus" @tab-change="onTabChange" style="flex:1;">
+          <el-tab-pane label="全部" name="" />
+          <el-tab-pane label="待接单" name="PAID" />
+          <el-tab-pane label="备餐中" name="ACCEPTED" />
+          <el-tab-pane label="配送中" name="DELIVERING" />
+          <el-tab-pane label="已完成" name="DELIVERED" />
+        </el-tabs>
+        <el-button size="small" type="success" plain :loading="exporting" @click="onExportCsv">导出订单 CSV</el-button>
+      </div>
       <el-table :data="orders" v-loading="loading">
         <el-table-column prop="orderNo" label="订单号" width="180" />
         <!-- 后端给的是 addressText；addressSnapshot 是原始 JSON，绑上去会显示一整段 JSON -->
@@ -38,11 +41,13 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
 import { ElMessage } from 'element-plus';
+import { exportCsv } from '@waimai/shared';
 import { apiMerchantOrders, apiAcceptOrder, apiRejectOrder, apiReadyOrder } from '@/api';
 
 const activeStatus = ref('');
 const orders = ref<any[]>([]);
 const loading = ref(false);
+const exporting = ref(false);
 const total = ref(0);
 const page = ref(1);
 
@@ -98,6 +103,36 @@ function onPage(p: number) {
 function onTabChange() {
   page.value = 1;
   load();
+}
+
+async function onExportCsv() {
+  exporting.value = true;
+  try {
+    const data: any = await apiMerchantOrders(activeStatus.value, 1, 500);
+    const list = data?.records || [];
+    if (!list.length) {
+      ElMessage.warning('暂无可导出的订单');
+      return;
+    }
+    const headers = ['订单号', '状态', '收货地址', '商品额', '配送费', '用户实付', '商家预计实得', '备注', '下单时间'];
+    const csvRows = list.map((o: any) => [
+      o.orderNo || '',
+      statusText(o.status),
+      o.addressText || '',
+      Number(o.dishAmount || 0).toFixed(2),
+      Number(o.deliveryFee || 0).toFixed(2),
+      Number(o.payAmount || 0).toFixed(2),
+      Number(o.merchantIncome || 0).toFixed(2),
+      o.remark || '',
+      String(o.createdAt || '').replace('T', ' ').slice(0, 19),
+    ]);
+    exportCsv(`本店订单明细_${new Date().toISOString().slice(0, 10)}.csv`, headers, csvRows);
+    ElMessage.success(`已导出 ${list.length} 笔订单`);
+  } catch (e: any) {
+    ElMessage.error(e?.message || '导出失败');
+  } finally {
+    exporting.value = false;
+  }
 }
 
 // 接单/拒单/出餐都可能被服务端拒绝（例如单子已被骑手抢走），

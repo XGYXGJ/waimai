@@ -113,6 +113,9 @@ public class SchemaInitializer implements CommandLineRunner {
         ensureColumn("dish", "merchant_note", "VARCHAR(500) NULL COMMENT '商家注释/温馨提示'");
         ensureColumn("dish", "detail_images", "LONGTEXT NULL COMMENT '商品实拍详情多图JSON数组'");
         ensureColumn("dish", "combo_items", "LONGTEXT NULL COMMENT '套餐内容明细JSON数组'");
+        ensureColumn("dish", "specs_json", "LONGTEXT NULL COMMENT '可选多规格配置JSON数组'");
+        ensureColumn("order_item", "spec_text", "VARCHAR(200) NULL COMMENT '下单选择的规格组合文案'");
+        ensureColumn("merchant", "full_reduction_json", "VARCHAR(500) NULL COMMENT '店铺满减规则JSON数组'");
     }
 
     private void ensureColumn(String table, String column, String definition) {

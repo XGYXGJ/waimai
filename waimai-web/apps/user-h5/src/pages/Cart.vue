@@ -172,7 +172,7 @@
       <!-- 商品清单 -->
       <section class="card">
         <h2 class="card-title">商品清单</h2>
-        <div class="cart-item" v-for="item in items" :key="item.dishId">
+        <div class="cart-item" v-for="item in items" :key="itemKey(item)">
           <div
             class="ci-thumb"
             :style="item.image ? { backgroundImage: `url(${item.image})`, backgroundSize: 'cover', backgroundPosition: 'center' } : {}"
@@ -183,6 +183,7 @@
           <div class="ci-main">
             <div class="ci-name">
               {{ item.dishName }}
+              <van-tag v-if="item.specText" type="primary" plain round size="mini">{{ item.specText }}</van-tag>
               <van-tag v-if="item.dishStatus !== undefined && item.dishStatus !== 1" type="danger" round size="mini">已下架</van-tag>
               <van-tag v-else-if="isStockShort(item)" type="warning" round size="mini">库存不足</van-tag>
             </div>
@@ -223,8 +224,12 @@
         </div>
       </section>
 
-      <!-- 优惠券 -->
+      <!-- 店铺满减 & 优惠券 -->
       <section class="card">
+        <div class="row row--static" v-if="fullReductionAmount > 0">
+          <span class="row-label">店铺满减（{{ fullReductionLabel || '满减优惠' }}）</span>
+          <span class="row-value row-value--coupon">-¥{{ money(fullReductionAmount) }}</span>
+        </div>
         <div class="row row--tap" @click="showCoupons = true">
           <span class="row-label">优惠券</span>
           <span class="row-value" :class="{ 'row-value--coupon': discount > 0 }">{{ couponValueText }}</span>
@@ -420,7 +425,9 @@ const rangeTip = ref('');
  * stepper 的目标数量。用独立的 map 而不是直接改 items，
  * 这样请求失败时把值改回去能立刻反映到 stepper 上（items 值没变就不会重渲染）。
  */
-const qtyMap = ref<Record<number, number>>({});
+const qtyMap = ref<Record<string, number>>({});
+const fullReductionAmount = ref(0);
+const fullReductionLabel = ref('');
 /** 用户主动点了「不使用优惠券」，之后调整数量就不要自动帮他选券了 */
 const couponOptOut = ref(false);
 /**
@@ -451,9 +458,10 @@ const discount = computed(() => {
   return Number(c.discountedAmount ?? c.discountAmount ?? 0);
 });
 
-const totalAmount = computed(() =>
-  Math.max(0, dishAmount.value + deliveryFee.value + packageFee.value - discount.value)
-);
+const totalAmount = computed(() => {
+  const totalDiscount = Math.min(dishAmount.value, fullReductionAmount.value + discount.value);
+  return Math.max(0.01, dishAmount.value + deliveryFee.value + packageFee.value - totalDiscount);
+});
 
 const gapToMin = computed(() => Math.max(0, minOrderAmount.value - dishAmount.value));
 
@@ -501,8 +509,12 @@ const couponValueText = computed(() => {
 
 /* ---------- 数量增减 ---------- */
 
+function itemKey(item: any): string {
+  return String(item?.cartKey || (item?.specText ? `${item.dishId}#${item.specText}` : item?.dishId));
+}
+
 function qtyOf(item: any) {
-  const v = qtyMap.value[item.dishId];
+  const v = qtyMap.value[itemKey(item)];
   return v === undefined ? Number(item.quantity || 0) : v;
 }
 
@@ -517,25 +529,26 @@ function isStockShort(item: any) {
   return stock > 0 && qtyOf(item) > stock;
 }
 
-function setQty(dishId: number, qty: number) {
+function setQty(key: string, qty: number) {
   const next = { ...qtyMap.value };
-  if (qty > 0) next[dishId] = qty;
-  else delete next[dishId];
+  if (qty > 0) next[key] = qty;
+  else delete next[key];
   qtyMap.value = next;
 }
 
-/** 数量变化：乐观更新 → 调后端（set 语义）→ 重拉预览；失败回滚 */
+/** 数量变化：乐观更新 → 调后端（set 语义，带 specText）→ 重拉预览；失败回滚 */
 async function onQtyChange(item: any, v: number) {
   if (submitting.value) return;
   const qty = Math.max(0, Math.min(Number(v) || 0, maxQty(item)));
   const old = qtyOf(item);
   if (qty === old) return;
-  setQty(item.dishId, qty);
+  const k = itemKey(item);
+  setQty(k, qty);
   try {
-    await apiCartUpdate(item.dishId, qty);
+    await apiCartUpdate(item.dishId, qty, item.specText);
     await refreshAfterCartChange();
   } catch (e: any) {
-    setQty(item.dishId, old);
+    setQty(k, old);
     showToast(e.message || '修改数量失败');
   }
 }
@@ -860,7 +873,7 @@ async function onGroupItemQtyChange(it: any, v: number) {
   const qty = Math.max(0, Math.min(Number(v) || 0, MAX_QTY));
   if (qty === Number(it.quantity || 0)) return;
   try {
-    await apiCartUpdate(Number(it.dishId), qty);
+    await apiCartUpdate(Number(it.dishId), qty, (it as any).specText);
     const all: any = await apiCartList();
     cartGroups.value = all?.groups || [];
     // 若删减后只剩 0 或 1 家店，重新走 load() 确保结算页预览和地址状态完整初始化
@@ -966,6 +979,8 @@ async function fetchPreview() {
   dishAmount.value = Number(data.dishAmount || 0);
   deliveryFee.value = Number(data.deliveryFee || 0);
   packageFee.value = Number(data.packageFee || 0);
+  fullReductionAmount.value = Number(data.fullReductionAmount || 0);
+  fullReductionLabel.value = String(data.fullReductionLabel || '');
   minOrderAmount.value = Number(data.minOrderAmount || 0);
   // 距离与范围校验结果
   distanceKm.value = data.distanceKm === undefined || data.distanceKm === null ? null : Number(data.distanceKm);
@@ -973,9 +988,9 @@ async function fetchPreview() {
   inRange.value = data.inRange !== false;
   rangeTip.value = data.rangeTip || '';
   usableCoupons.value = data.couponOptions || [];
-  // qtyMap 与后端对齐，避免本地残留一个后端并不存在的数量
-  const next: Record<number, number> = {};
-  for (const it of items.value) next[it.dishId] = Number(it.quantity || 0);
+  // qtyMap 与后端对齐，按 cartKey 区分同一菜品的不同规格
+  const next: Record<string, number> = {};
+  for (const it of items.value) next[itemKey(it)] = Number(it.quantity || 0);
   qtyMap.value = next;
 }
 
