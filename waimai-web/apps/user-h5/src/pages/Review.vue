@@ -31,6 +31,15 @@
           show-word-limit
           class="content-field"
         />
+        <div style="margin-top: 12px;">
+          <div style="font-size: 13px; color: var(--wm-text-3); margin-bottom: 8px;">上传晒图（最多 3 张，选填）</div>
+          <van-uploader
+            v-model="fileList"
+            :max-count="3"
+            :after-read="onUploadImg"
+            accept="image/*"
+          />
+        </div>
       </section>
 
       <!-- 提交 -->
@@ -48,21 +57,46 @@
 import { ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showToast } from 'vant';
-import { apiSubmitReview } from '@/api';
+import { apiSubmitReview, apiUpload } from '@/api';
 
 const route = useRoute();
 const router = useRouter();
 const orderId = Number(route.params.id);
 const rating = ref(5);
 const content = ref('');
+const fileList = ref<any[]>([]);
+
+async function onUploadImg(item: any) {
+  const arr = Array.isArray(item) ? item : [item];
+  for (const it of arr) {
+    if (!it?.file) continue;
+    it.status = 'uploading';
+    it.message = '上传中';
+    try {
+      const url = await apiUpload(it.file);
+      it.url = url;
+      it.status = 'done';
+      it.message = '';
+    } catch (e: any) {
+      it.status = 'failed';
+      it.message = '失败';
+      showToast(e?.message || '图片上传失败');
+    }
+  }
+}
 
 async function submit() {
   try {
-    await apiSubmitReview(orderId, { rating: rating.value, content: content.value });
+    const imgs = fileList.value.map((f: any) => f.url).filter(Boolean);
+    await apiSubmitReview(orderId, {
+      rating: rating.value,
+      content: content.value,
+      images: imgs.length ? JSON.stringify(imgs) : undefined,
+    });
     showToast('评价成功');
     router.replace('/orders');
   } catch (e: any) {
-    showToast(e.message);
+    showToast(e.message || '提交失败');
   }
 }
 </script>

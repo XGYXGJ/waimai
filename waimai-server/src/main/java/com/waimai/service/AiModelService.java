@@ -57,6 +57,10 @@ public class AiModelService {
         } else {
             AiModel exist = mapper.selectById(req.getId());
             if (exist == null) throw new BizException("模型不存在");
+            // 前端编辑时若原样回传脱敏占位符 "******" 或留空，保留数据库中原有真实 API Key
+            if (m.getApiKey() == null || "******".equals(m.getApiKey())) {
+                m.setApiKey(exist.getApiKey());
+            }
             m.setPriority(req.getPriority() == null ? exist.getPriority() : req.getPriority());
             mapper.updateById(m);
         }

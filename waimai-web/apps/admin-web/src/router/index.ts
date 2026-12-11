@@ -17,6 +17,7 @@ const routes = [
   { path: '/recommend-monitor', component: () => import('@/pages/RecommendMonitor.vue') },
   { path: '/operation-logs', component: () => import('@/pages/OperationLogs.vue') },
   { path: '/screen', component: () => import('@/pages/BigScreen.vue') },
+  { path: '/:pathMatch(.*)*', redirect: '/' },
 ];
 
 const router = createRouter({

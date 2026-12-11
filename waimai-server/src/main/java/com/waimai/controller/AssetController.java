@@ -67,8 +67,13 @@ public class AssetController {
                 return ResponseEntity.notFound().build();
             }
             String mime = storageService.detectContentType(cleanKey, Files.probeContentType(file));
+            // 禁止同源内联渲染 HTML/SVG 等潜在脚本文件
+            if (mime != null && (mime.contains("html") || mime.contains("svg") || mime.contains("javascript"))) {
+                mime = MediaType.APPLICATION_OCTET_STREAM_VALUE;
+            }
             return ResponseEntity.ok()
                     .contentType(MediaType.parseMediaType(mime))
+                    .header("X-Content-Type-Options", "nosniff")
                     .header(HttpHeaders.CACHE_CONTROL, "public, max-age=86400")
                     .header("X-Storage-Source", "local")
                     .body(new FileSystemResource(file));

@@ -52,7 +52,7 @@ public class RecommendController {
     }
 
     /** 推荐系统运行状态（管理端监控） */
-    @PublicApi
+    @com.waimai.common.annotation.RequireRole("ADMIN")
     @GetMapping("/stats")
     public R<Map<String, Object>> stats() {
         return R.ok(aiService.recommendStats());

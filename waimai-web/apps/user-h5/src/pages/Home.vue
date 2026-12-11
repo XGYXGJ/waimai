@@ -239,6 +239,13 @@
                 <span class="mint-tag">堂食严选</span>
                 <span class="gray-tag" v-if="m.categoryName">{{ m.categoryName }}</span>
                 <span
+                  class="red-outline-tag"
+                  v-for="fr in parseFullReduction(m.fullReductionJson).slice(0, 2)"
+                  :key="fr"
+                >
+                  {{ fr }}
+                </span>
+                <span
                   class="red-outline-tag coupon-tag"
                   v-for="c in (m.coupons || []).slice(0, 2)"
                   :key="c.id"
@@ -261,7 +268,10 @@
               <span class="coupon-pillar-top">
                 <van-icon name="diamond" size="10" /> 店铺红包
               </span>
-              <div class="coupon-pillar-val">
+              <div class="coupon-pillar-val" v-if="isDiscountCoupon(m.coupons[0])">
+                {{ (Number(m.coupons[0].discountRate) * 10).toFixed(1) }}<span class="coupon-yuan">折</span>
+              </div>
+              <div class="coupon-pillar-val" v-else>
                 <span class="coupon-yuan">¥</span>{{ trimMoney(m.coupons[0].discountAmount || 5) }}
               </div>
               <div class="coupon-pillar-desc">
@@ -290,7 +300,7 @@
                   class="quick-add pressable"
                   type="button"
                   aria-label="加入购物车"
-                  @click.stop="quickAdd(dish.id, dish.name, m.id, m.isAd ? 'SEARCH_AD' : 'HOME_HALL')"
+                  @click.stop="quickAdd(dish.id, dish.name, m.id, m.isAd ? 'SEARCH_AD' : 'HOME_HALL', dish.specsJson)"
                 >
                   <van-icon name="plus" size="12" />
                 </button>
@@ -443,14 +453,32 @@ function ratingBadge(rating?: number) {
   return '品质稳定好店';
 }
 
+function isDiscountCoupon(c: any): boolean {
+  return (Number(c?.type) === 2 || c?.type === 'DISCOUNT') && Number(c?.discountRate) > 0;
+}
+
 function couponShortText(c: any) {
-  if (c.type === 'DISCOUNT' && c.discountRate) {
+  if (isDiscountCoupon(c)) {
     return `${(Number(c.discountRate) * 10).toFixed(1)}折券`;
   }
   if (c.discountAmount) {
     return `满${trimMoney(c.thresholdAmount)}减${trimMoney(c.discountAmount)}`;
   }
   return c.name || '店铺红包';
+}
+
+function parseFullReduction(raw?: string): string[] {
+  if (!raw) return [];
+  try {
+    const arr = JSON.parse(String(raw));
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter((x: any) => Number(x.threshold) > 0 && Number(x.reduce) > 0)
+      .sort((a: any, b: any) => Number(a.threshold) - Number(b.threshold))
+      .map((x: any) => `满${trimMoney(x.threshold)}减${trimMoney(x.reduce)}`);
+  } catch {
+    return [];
+  }
 }
 
 function dishSubtitle(dish: any) {
@@ -500,7 +528,24 @@ async function loadCartCount() {
   }
 }
 
-async function quickAdd(dishId: number, dishName?: string, mId?: number, source: TrafficSource = 'HOME_HALL') {
+async function quickAdd(
+  dishId: number,
+  dishName?: string,
+  mId?: number,
+  source: TrafficSource = 'HOME_HALL',
+  specsJson?: string,
+) {
+  // 多规格菜品引导进店选规格，避免绕过必选规格
+  if (specsJson) {
+    try {
+      const parsed = JSON.parse(String(specsJson));
+      if (Array.isArray(parsed) && parsed.length > 0 && mId) {
+        showToast('该菜品含多规格，请进店选择口味/份量');
+        goMerchant(mId, source);
+        return;
+      }
+    } catch { /* ignore */ }
+  }
   try {
     await apiCartAdd(dishId, 1);
     cartCount.value += 1;
@@ -633,8 +678,13 @@ async function loadWinners() {
 
 function locate(manual = false) {
   if (!navigator.geolocation) {
-    locationText.value = locationLabel(getSavedLocation());
+    const saved = getSavedLocation();
+    locationText.value = saved ? locationLabel(saved) : '未定位（点击设置）';
     if (manual) showToast('当前浏览器不支持定位，请手动设置');
+    if (!saved) {
+      loadHome();
+      loadRecommend();
+    }
     return;
   }
   if (manual) showToast('正在刷新定位...');

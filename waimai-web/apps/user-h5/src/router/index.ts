@@ -25,6 +25,7 @@ const routes = [
   { path: '/location', component: () => import('@/pages/Location.vue') },
   { path: '/coupons', component: () => import('@/pages/Coupons.vue') },
   { path: '/coupon-hall', component: () => import('@/pages/CouponHall.vue') },
+  { path: '/:pathMatch(.*)*', redirect: '/' },
 ];
 
 const router = createRouter({

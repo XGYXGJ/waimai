@@ -82,16 +82,22 @@ public class WaimaiWsHandler extends TextWebSocketHandler {
                 }
             }
             case "LOCATION_REPORT" -> {
-                // 骑手位置上报（真实 GPS 与模拟骑行共用）
+                // 仅允许骑手角色上报位置，避免普通用户借 canTrack 向骑手轨迹注入假坐标
+                String role = (String) session.getAttributes().get("role");
+                if (!"RIDER".equals(role)) {
+                    send(session, Map.of("type", "ERROR", "msg", "仅骑手允许上报实时位置"));
+                    return;
+                }
                 double lng = node.path("lng").asDouble();
                 double lat = node.path("lat").asDouble();
-                Long orderId = node.path("orderId").asLong(0);
-                // 同样要归属校验：否则任何账号都能往任意订单的追踪页注入假坐标
+                long rawOrderId = node.path("orderId").asLong(0);
+                Long orderId = rawOrderId > 0 ? rawOrderId : null;
+                // 带有效 orderId 时校验归属；大厅未接单（orderId==null）放行上报自身位置
                 if (orderId != null && !orderService.canTrack(userId, orderId)) {
                     send(session, Map.of("type", "ERROR", "msg", "无权上报该订单位置"));
                     return;
                 }
-                trackService.report(userId, lng, lat, orderId == 0 ? null : orderId);
+                trackService.report(userId, lng, lat, orderId);
             }
             default -> send(session, Map.of("type", "ERROR", "msg", "未知消息类型: " + type));
         }
@@ -115,7 +121,9 @@ public class WaimaiWsHandler extends TextWebSocketHandler {
 
     private void send(WebSocketSession session, Object payload) {
         try {
-            if (session.isOpen()) session.sendMessage(new TextMessage(mapper.writeValueAsString(payload)));
+            synchronized (session) {
+                if (session.isOpen()) session.sendMessage(new TextMessage(mapper.writeValueAsString(payload)));
+            }
         } catch (Exception e) {
             log.warn("ws send fail: {}", e.getMessage());
         }

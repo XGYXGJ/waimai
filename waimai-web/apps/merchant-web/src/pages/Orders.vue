@@ -12,20 +12,38 @@
         <el-button size="small" type="success" plain :loading="exporting" @click="onExportCsv">导出订单 CSV</el-button>
       </div>
       <el-table :data="orders" v-loading="loading">
-        <el-table-column prop="orderNo" label="订单号" width="180" />
+        <el-table-column prop="orderNo" label="订单号" width="165" />
+        <el-table-column label="所点菜品与规格" min-width="220">
+          <template #default="{ row }">
+            <div v-if="(row.items || []).length" style="display:flex;flex-direction:column;gap:3px;">
+              <div v-for="(it, idx) in row.items" :key="idx" style="font-size:12.5px;line-height:1.4;">
+                <span>{{ it.dishName || it.name }}</span>
+                <el-tag v-if="it.specText" size="small" type="warning" effect="plain" style="margin:0 4px;">{{ it.specText }}</el-tag>
+                <span style="color:#888;">×{{ it.quantity }}</span>
+              </div>
+            </div>
+            <span v-else style="color:#999;">—</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="remark" label="顾客备注" width="140" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span v-if="row.remark" style="color:#e67e22;">{{ row.remark }}</span>
+            <span v-else style="color:#bbb;">无</span>
+          </template>
+        </el-table-column>
         <!-- 后端给的是 addressText；addressSnapshot 是原始 JSON，绑上去会显示一整段 JSON -->
-        <el-table-column prop="addressText" label="地址" show-overflow-tooltip />
-        <el-table-column label="金额" width="110">
+        <el-table-column prop="addressText" label="地址" min-width="160" show-overflow-tooltip />
+        <el-table-column label="金额" width="100">
           <template #default="{ row }">
             <span class="tabular-nums" style="font-weight: 600">¥{{ Number(row.payAmount || 0).toFixed(2) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="110">
+        <el-table-column label="状态" width="95">
           <template #default="{ row }">
             <el-tag size="small" :type="statusTagType(row.status)">{{ statusText(row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="180">
+        <el-table-column label="操作" width="150">
           <template #default="{ row }">
             <el-button v-if="row.status === 'PAID'" size="small" type="primary" @click="accept(row.id)">接单</el-button>
             <el-button v-if="row.status === 'PAID'" size="small" type="danger" @click="reject(row.id)">拒单</el-button>
@@ -33,14 +51,21 @@
           </template>
         </el-table-column>
       </el-table>
-      <el-pagination style="margin-top: 16px" layout="prev, pager, next" :total="total" :page-size="10" @current-change="onPage" />
+      <el-pagination
+        style="margin-top: 16px"
+        layout="total, prev, pager, next"
+        :total="total"
+        :page-size="10"
+        :current-page="page"
+        @current-change="onPage"
+      />
     </el-card>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { exportCsv } from '@waimai/shared';
 import { apiMerchantOrders, apiAcceptOrder, apiRejectOrder, apiReadyOrder } from '@/api';
 
@@ -147,9 +172,20 @@ async function accept(id: number) {
   load();
 }
 async function reject(id: number) {
+  let reason = '商家拒单';
   try {
-    await apiRejectOrder(id, '商家拒单');
-    ElMessage.success('已拒单');
+    const res: any = await ElMessageBox.prompt('请输入拒单原因（将自动全额退款给顾客）', '确认拒单', {
+      confirmButtonText: '确认拒单',
+      cancelButtonText: '取消',
+      inputValue: '菜品售罄或暂无法出餐',
+    });
+    if (res?.value && String(res.value).trim()) reason = String(res.value).trim();
+  } catch {
+    return;
+  }
+  try {
+    await apiRejectOrder(id, reason);
+    ElMessage.success('已拒单并退款');
   } catch (e: any) {
     ElMessage.error(e?.message || '拒单失败');
   }

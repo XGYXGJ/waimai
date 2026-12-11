@@ -76,13 +76,30 @@ public class DishService {
 
     public void save(Long merchantUserId, WebDTO.DishReq req) {
         Long merchantId = merchantService.merchantOfUser(merchantUserId).getId();
-        Dish d = req.getId() == null ? new Dish() : dishMapper.selectById(req.getId());
-        if (d == null || (req.getId() != null && !d.getMerchantId().equals(merchantId))) {
+        boolean isNew = req.getId() == null;
+        Dish existing = isNew ? null : dishMapper.selectById(req.getId());
+        if (!isNew && (existing == null || !existing.getMerchantId().equals(merchantId))) {
             throw new BizException("菜品不存在");
         }
+        if (req.getPrice() != null && req.getPrice() <= 0) {
+            throw new BizException("菜品价格必须大于 0");
+        }
+        if (req.getStock() != null && req.getStock() < 0) {
+            throw new BizException("菜品库存不能小于 0");
+        }
+        if (req.getCategoryId() != null) {
+            DishCategory cat = dishCategoryMapper.selectById(req.getCategoryId());
+            if (cat == null || !merchantId.equals(cat.getMerchantId())) {
+                throw new BizException("所选分类不存在或不属于当前店铺");
+            }
+        }
+
+        // 编辑已有菜品时仅构造需要变更的字段，不带旧 stock/monthlySales，防止覆盖并发下单刚扣减的库存
+        Dish d = isNew ? new Dish() : new Dish();
+        if (!isNew) d.setId(existing.getId());
         d.setMerchantId(merchantId);
         if (req.getCategoryId() != null) d.setCategoryId(req.getCategoryId());
-        if (req.getName() != null) d.setName(req.getName());
+        if (req.getName() != null) d.setName(req.getName().trim());
         if (req.getDescription() != null) d.setDescription(req.getDescription());
         if (req.getImage() != null) d.setImage(req.getImage());
         if (req.getPrice() != null) d.setPrice(java.math.BigDecimal.valueOf(req.getPrice()));
@@ -98,20 +115,27 @@ public class DishService {
         if (req.getSpecsJson() != null) d.setSpecsJson(req.getSpecsJson());
         if (req.getIsRecommend() != null) d.setIsRecommend(req.getIsRecommend());
         if (req.getStatus() != null) d.setStatus(req.getStatus());
-        if (d.getId() == null) {
-            d.setStock(req.getStock() == null ? 999 : req.getStock());
+
+        if (isNew) {
+            int initStock = req.getStock() == null ? 999 : req.getStock();
+            d.setStock(initStock);
             d.setStatus(req.getStatus() == null ? 1 : req.getStatus());
             dishMapper.insert(d);
+            try {
+                redis.opsForValue().set("dish:stock:" + d.getId(), String.valueOf(initStock));
+            } catch (Exception ignored) { }
         } else {
-            // 库存变更同步 Redis
-            if (req.getStock() != null && !req.getStock().equals(d.getStock())) {
+            boolean stockExplicitlyChanged = req.getStock() != null && !req.getStock().equals(existing.getStock());
+            if (stockExplicitlyChanged) {
                 d.setStock(req.getStock());
-                redis.opsForValue().set("dish:stock:" + d.getId(), String.valueOf(req.getStock()));
             }
             dishMapper.updateById(d);
+            if (stockExplicitlyChanged) {
+                try {
+                    redis.opsForValue().set("dish:stock:" + d.getId(), String.valueOf(req.getStock()));
+                } catch (Exception ignored) { }
+            }
         }
-        // 新菜品初始化库存缓存
-        redis.opsForValue().set("dish:stock:" + d.getId(), String.valueOf(d.getStock()));
     }
 
     /** 上架/下架 */
@@ -126,9 +150,13 @@ public class DishService {
     /** 用户端商品详情页聚合数据：菜品富详情 + 所属商家摘要 + 关联商品评价 */
     public Map<String, Object> dishDetail(Long dishId) {
         Dish d = dishMapper.selectById(dishId);
-        if (d == null) throw new BizException("菜品不存在");
+        if (d == null || d.getStatus() == null || d.getStatus() != 1) {
+            throw new BizException("菜品不存在或已下架");
+        }
         Merchant m = merchantMapper.selectById(d.getMerchantId());
-        if (m == null) throw new BizException("所属商家不存在");
+        if (m == null || m.getAuditStatus() == null || m.getAuditStatus() != 1) {
+            throw new BizException("所属商家不存在或暂未营业");
+        }
 
         // 1. 优先查包含该菜品的订单评价
         List<Long> orderIds = orderItemMapper.selectList(

@@ -39,6 +39,7 @@
     <van-cell-group inset class="card menu-card">
       <van-cell title="我的消息" icon="chat-o" is-link to="/im" />
       <van-cell title="我的售后工单" icon="service-o" is-link to="/tickets" />
+      <van-cell title="修改密码" icon="shield-o" is-link @click="openPwdSheet" />
     </van-cell-group>
 
     <!-- 退出登录 -->
@@ -70,18 +71,6 @@
             maxlength="32"
             clearable
           />
-          <van-field
-            v-model="editForm.oldPassword"
-            label="原密码"
-            type="password"
-            placeholder="不改密码可留空"
-          />
-          <van-field
-            v-model="editForm.newPassword"
-            label="新密码"
-            type="password"
-            placeholder="至少 6 位（选填）"
-          />
         </van-cell-group>
 
         <van-button
@@ -94,6 +83,46 @@
           @click="saveProfile"
         >
           保存修改
+        </van-button>
+      </div>
+    </van-popup>
+
+    <!-- 独立安全改密 Apple Sheet（同步吊销历史 Token） -->
+    <van-popup v-model:show="showPwd" position="bottom" round class="sheet-popup">
+      <div class="sheet-handle"></div>
+      <div class="popup-title">修改登录密码</div>
+      <div class="edit-body">
+        <van-cell-group inset class="edit-group">
+          <van-field
+            v-model="pwdForm.oldPassword"
+            label="原密码"
+            type="password"
+            placeholder="请输入原密码"
+          />
+          <van-field
+            v-model="pwdForm.newPassword"
+            label="新密码"
+            type="password"
+            placeholder="至少 6 位新密码"
+          />
+          <van-field
+            v-model="pwdForm.confirmPassword"
+            label="确认密码"
+            type="password"
+            placeholder="请再次输入新密码"
+          />
+        </van-cell-group>
+
+        <van-button
+          block
+          round
+          type="primary"
+          color="var(--wm-primary)"
+          class="save-profile-btn"
+          :loading="savingPwd"
+          @click="submitChangePassword"
+        >
+          确认修改
         </van-button>
       </div>
     </van-popup>
@@ -139,7 +168,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast } from 'vant';
-import { logoutServer } from '@waimai/shared';
+import { clearAuth, logoutServer, apiChangePassword } from '@waimai/shared';
 import { useUserStore } from '@/stores/user';
 import { apiFavorites, apiUpdateProfile, apiUpload } from '@/api';
 
@@ -158,8 +187,14 @@ const uploadingAvatar = ref(false);
 const editForm = ref({
   nickname: '',
   avatar: '',
+});
+
+const showPwd = ref(false);
+const savingPwd = ref(false);
+const pwdForm = ref({
   oldPassword: '',
   newPassword: '',
+  confirmPassword: '',
 });
 
 const avatarStyle = computed(() =>
@@ -183,10 +218,36 @@ function openEditProfile() {
   editForm.value = {
     nickname: user.value?.nickname || '',
     avatar: user.value?.avatar || '',
-    oldPassword: '',
-    newPassword: '',
   };
   showEdit.value = true;
+}
+
+function openPwdSheet() {
+  pwdForm.value = { oldPassword: '', newPassword: '', confirmPassword: '' };
+  showPwd.value = true;
+}
+
+async function submitChangePassword() {
+  if (!pwdForm.value.oldPassword || pwdForm.value.newPassword.length < 6) {
+    showToast('请输入原密码，且新密码至少 6 位');
+    return;
+  }
+  if (pwdForm.value.newPassword !== pwdForm.value.confirmPassword) {
+    showToast('两次输入的新密码不一致');
+    return;
+  }
+  savingPwd.value = true;
+  try {
+    await apiChangePassword(pwdForm.value.oldPassword, pwdForm.value.newPassword);
+    showPwd.value = false;
+    clearAuth();
+    showToast('密码已修改，请重新登录');
+    router.replace('/login');
+  } catch (e: any) {
+    showToast(e?.message || '修改失败');
+  } finally {
+    savingPwd.value = false;
+  }
 }
 
 async function onAvatarUpload(item: any) {
@@ -211,17 +272,11 @@ async function saveProfile() {
     showToast('昵称不能为空');
     return;
   }
-  if (editForm.value.newPassword && editForm.value.newPassword.length < 6) {
-    showToast('新密码至少 6 位');
-    return;
-  }
   savingProfile.value = true;
   try {
     const updated: any = await apiUpdateProfile({
       nickname: editForm.value.nickname.trim(),
       avatar: editForm.value.avatar || undefined,
-      oldPassword: editForm.value.oldPassword || undefined,
-      newPassword: editForm.value.newPassword || undefined,
     });
     user.value = { ...(user.value || {}), ...(updated || {}) };
     userStore.info = user.value;

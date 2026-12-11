@@ -33,6 +33,11 @@ public class ToolRequest {
     private Long userId;
 
     /**
+     * 调用用户角色（可选，传入时参与 requiredRoles 校验）
+     */
+    private String userRole;
+
+    /**
      * 会话 ID（用于追踪链路）
      */
     private String sessionId;
@@ -58,7 +63,7 @@ public class ToolRequest {
         if (val instanceof Number) {
             return ((Number) val).longValue();
         }
-        return Long.parseLong(val.toString());
+        return Long.parseLong(val.toString().trim());
     }
 
     /**
@@ -78,7 +83,7 @@ public class ToolRequest {
         if (val instanceof Number) {
             return ((Number) val).intValue();
         }
-        return Integer.parseInt(val.toString());
+        return Integer.parseInt(val.toString().trim());
     }
 
     /**
@@ -90,7 +95,7 @@ public class ToolRequest {
         if (val instanceof Number) {
             return ((Number) val).doubleValue();
         }
-        return Double.parseDouble(val.toString());
+        return Double.parseDouble(val.toString().trim());
     }
 
     /**

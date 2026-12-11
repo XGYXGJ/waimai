@@ -50,7 +50,7 @@ public class QueryPaymentTool {
 
         log.info("查询支付: tradeNo={}, userId={}", tradeNo, userId);
 
-        Map<String, Object> payment = paymentGateway.byTradeNo(tradeNo);
+        Map<String, Object> payment = paymentGateway.byTradeNo(userId, tradeNo);
 
         Map<String, Object> view = new HashMap<>(payment);
         view.put("statusText", STATUS_TEXT.getOrDefault((String) payment.get("status"),

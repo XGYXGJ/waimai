@@ -96,6 +96,6 @@ public class RiderController {
     public R<Map<String, Object>> route(@PathVariable Long id,
                                         @RequestParam(required = false) Double fromLng,
                                         @RequestParam(required = false) Double fromLat) {
-        return R.ok(riderService.getRoute(id, fromLng, fromLat));
+        return R.ok(riderService.getRoute(UserContext.userId(), id, fromLng, fromLat));
     }
 }

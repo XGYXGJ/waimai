@@ -15,7 +15,8 @@ export class WsClient {
   private reconnectTimer: number | null = null;
   private reconnectAttempts = 0;
   private maxReconnect = 5;
-  private url: string;
+  private customUrl?: string;
+  private subscribedOrders = new Set<number>();
   /**
    * 是否由 close() 主动关闭。
    *
@@ -28,10 +29,21 @@ export class WsClient {
   private closedByUser = false;
 
   constructor(url?: string) {
+    this.customUrl = url;
+  }
+
+  /** 每次连接/重连动态拼最新 Token，避免 Access Token 刷新后重连仍携带旧过期凭证 */
+  private buildWsUrl(): string {
+    const token = encodeURIComponent(getToken() || '');
+    if (this.customUrl) {
+      if (this.customUrl.includes('token=')) return this.customUrl;
+      const sep = this.customUrl.includes('?') ? '&' : '?';
+      return `${this.customUrl}${sep}token=${token}`;
+    }
     const base = (import.meta.env.VITE_WS_BASE as string) || '';
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const host = base || `${proto}//${window.location.host}`;
-    this.url = `${host}/ws?token=${getToken()}`;
+    return `${host}/ws?token=${token}`;
   }
 
   connect() {
@@ -39,7 +51,7 @@ export class WsClient {
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
     }
-    this.ws = new WebSocket(this.url);
+    this.ws = new WebSocket(this.buildWsUrl());
     this.ws.onmessage = (e) => {
       try {
         const msg = JSON.parse(e.data) as WsMessage;
@@ -49,6 +61,10 @@ export class WsClient {
     this.ws.onopen = () => {
       this.reconnectAttempts = 0;
       this.startHeartbeat();
+      // 连接就绪后自动重放已登记的订单订阅，避免 CONNECTING 期间订阅丢包及断线重连后丢失订阅
+      this.subscribedOrders.forEach((oid) => {
+        this.send({ type: 'SUBSCRIBE_ORDER', orderId: oid });
+      });
     };
     this.ws.onclose = () => {
       this.stopHeartbeat();
@@ -90,10 +106,13 @@ export class WsClient {
   }
 
   subscribeOrder(orderId: number) {
+    if (!Number.isFinite(orderId) || orderId <= 0) return;
+    this.subscribedOrders.add(orderId);
     this.send({ type: 'SUBSCRIBE_ORDER', orderId });
   }
 
   unsubscribeOrder(orderId: number) {
+    this.subscribedOrders.delete(orderId);
     this.send({ type: 'UNSUBSCRIBE_ORDER', orderId });
   }
 

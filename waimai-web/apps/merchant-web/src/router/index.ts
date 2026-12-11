@@ -14,6 +14,7 @@ const routes = [
   { path: '/traffic', component: () => import('@/pages/Traffic.vue') },
   { path: '/reviews', component: () => import('@/pages/Reviews.vue') },
   { path: '/im', component: () => import('@/pages/Im.vue') },
+  { path: '/:pathMatch(.*)*', redirect: '/' },
 ];
 
 const router = createRouter({

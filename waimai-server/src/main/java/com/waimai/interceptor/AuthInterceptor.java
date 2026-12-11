@@ -33,17 +33,28 @@ public class AuthInterceptor implements HandlerInterceptor {
         String token = request.getHeader("Authorization");
         if (token != null && token.startsWith("Bearer ")) token = token.substring(7);
 
-        // 公开接口（@PublicApi）：匿名可访问，但若带了 token 仍解析登录态
+        // 公开接口（@PublicApi）：匿名可访问；若带了有效 access token 则注入登录态，
+        // 若 token 已过期/已失效则降级为匿名访问，避免首页/商家浏览因缓存过期 token 报错 401
         PublicApi publicApi = method.getMethodAnnotation(PublicApi.class);
         if (publicApi == null) publicApi = method.getBeanType().getAnnotation(PublicApi.class);
-        if (publicApi != null && (token == null || token.isBlank())) {
+        if (publicApi != null) {
+            if (token != null && !token.isBlank()) {
+                String[] parsed = jwtUtil.parseAccess(token);
+                if (parsed != null) {
+                    Long uid = Long.valueOf(parsed[0]);
+                    if (!tokenBlacklistService.isBlacklisted(token)
+                            && !tokenBlacklistService.isRevokedByPasswordChange(uid, jwtUtil.issuedAt(token))) {
+                        UserContext.set(uid, parsed[1]);
+                    }
+                }
+            }
             return true;
         }
 
         if (token == null || token.isBlank()) {
             throw new BizException(ResultCode.UNAUTHORIZED, "请先登录");
         }
-        String[] parsed = jwtUtil.parse(token);
+        String[] parsed = jwtUtil.parseAccess(token);
         if (parsed == null) {
             throw new BizException(ResultCode.UNAUTHORIZED, "登录已过期，请重新登录");
         }

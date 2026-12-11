@@ -304,7 +304,13 @@
           <div class="drawer-section">
             <div class="sec-title">所点菜品明细</div>
             <el-table :data="detail.items || []" size="small">
-              <el-table-column prop="dishName" label="菜品名称" min-width="180" />
+              <el-table-column prop="dishName" label="菜品名称" min-width="150" />
+              <el-table-column label="规格" min-width="120">
+                <template #default="{ row }">
+                  <el-tag v-if="row.specText" size="small" type="warning" effect="plain">{{ row.specText }}</el-tag>
+                  <span v-else style="color: #999">标准</span>
+                </template>
+              </el-table-column>
               <el-table-column label="单价" width="95">
                 <template #default="{ row }">
                   <span class="tabular-nums">¥{{ money(row.price) }}</span>
@@ -415,7 +421,7 @@ function statusTag(s?: string): any {
 }
 
 function canRefund(s?: string) {
-  return !!s && !['DELIVERED', 'REFUNDED', 'CANCELLED'].includes(s);
+  return !!s && !['PENDING_PAYMENT', 'DELIVERED', 'REFUNDED', 'CANCELLED'].includes(s);
 }
 
 function logoStyle(url?: string) {
@@ -476,8 +482,8 @@ async function onExportCsv() {
       status: status.value || undefined,
       merchantId: merchantId.value,
       keyword: keyword.value.trim() || undefined,
-      dateFrom: dateRange.value?.[0],
-      dateTo: dateRange.value?.[1],
+      startDate: dateRange.value?.[0],
+      endDate: dateRange.value?.[1],
       page: 1,
       size: 1000,
     });
@@ -491,7 +497,7 @@ async function onExportCsv() {
       o.orderNo,
       statusMap[o.status] || o.status,
       o.merchantName || o.shopName || `#${o.merchantId}`,
-      o.userName || o.customerName || `#${o.userId}`,
+      o.userNickname || o.userName || o.customerName || `#${o.userId}`,
       money(o.dishAmount),
       money(o.deliveryFee),
       money(o.discountAmount),

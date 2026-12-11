@@ -99,7 +99,12 @@
         <el-table-column prop="description" label="说明" width="260" />
         <el-table-column label="值">
           <template #default="{ row }">
-            <el-input v-model="row.configValue" :type="row.configKey.includes('api_key') ? 'password' : 'text'" placeholder="请输入值" />
+            <el-input
+              v-model="row.configValue"
+              :type="/api_key|secret|security_code|password/i.test(row.configKey) ? 'password' : 'text'"
+              show-password
+              placeholder="请输入值"
+            />
           </template>
         </el-table-column>
         <el-table-column label="操作" width="100">

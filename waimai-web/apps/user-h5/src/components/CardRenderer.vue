@@ -267,7 +267,15 @@ function money(v: any) {
 function openUrl(url: string) {
   if (!url) return;
   if (/^https?:\/\//i.test(url)) {
-    window.open(url, '_blank');
+    // 局域网手机或公网 HTTPS 隧道访问时，将后端返回的 localhost 收银台地址替换为当前公网 origin
+    let target = url;
+    try {
+      const parsed = new URL(url);
+      if (['localhost', '127.0.0.1'].includes(parsed.hostname) && !['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+        target = `${window.location.origin}${parsed.pathname}${parsed.search}${parsed.hash}`;
+      }
+    } catch { /* ignore */ }
+    window.open(target, '_blank');
   } else {
     router.push(url);
   }

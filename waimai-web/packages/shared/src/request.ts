@@ -2,9 +2,16 @@
 import axios, { type AxiosRequestConfig } from 'axios';
 import type { R } from './types';
 
-const TOKEN_KEY = 'waimai_token';
-const REFRESH_KEY = 'waimai_refresh_token';
-const REDIRECT_KEY = 'waimai_redirect';
+/** 按子路径隔离四端本地存储命名空间：根路径保持 waimai_*，子路径 /rider/ /merchant/ /admin/ 各自隔离防同域互踢 */
+export function storageKey(suffix: string): string {
+  const raw = ((import.meta as any)?.env?.BASE_URL || '/') as string;
+  const ns = raw.replace(/^\/+|\/+$/g, '').replace(/[^a-zA-Z0-9_-]/g, '_');
+  return ns ? `waimai_${ns}_${suffix}` : `waimai_${suffix}`;
+}
+
+const TOKEN_KEY = storageKey('token');
+const REFRESH_KEY = storageKey('refresh_token');
+const REDIRECT_KEY = storageKey('redirect');
 
 export const getToken = () => localStorage.getItem(TOKEN_KEY);
 export const setToken = (t: string) => localStorage.setItem(TOKEN_KEY, t);

@@ -52,7 +52,7 @@ public class OrderGatewayImpl implements OrderGateway {
     @Override
     public Map<String, Object> cancel(Long userId, Long orderId, String reason) {
         orderService.requireOwned(orderId, userId);
-        orderService.cancelByUser(userId, orderId);
+        orderService.cancelByUser(userId, orderId, reason);
         log.info("[AI工具] 用户取消订单 userId={}, orderId={}, reason={}", userId, orderId, reason);
         return detail(userId, orderId);
     }
@@ -86,6 +86,7 @@ public class OrderGatewayImpl implements OrderGateway {
                 item.put("image", oi.getImage());
                 item.put("price", oi.getPrice());
                 item.put("quantity", oi.getQuantity());
+                item.put("specText", oi.getSpecText());
                 mapped.add(item);
             } else if (o instanceof Map<?, ?> m) {
                 @SuppressWarnings("unchecked")

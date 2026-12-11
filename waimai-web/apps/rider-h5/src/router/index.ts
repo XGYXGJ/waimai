@@ -11,6 +11,7 @@ const routes = [
   { path: '/location', component: () => import('@/pages/Location.vue') },
   { path: '/chat/:orderId', component: () => import('@/pages/Chat.vue') },
   { path: '/me', component: () => import('@/pages/Me.vue') },
+  { path: '/:pathMatch(.*)*', redirect: '/' },
 ];
 
 const router = createRouter({

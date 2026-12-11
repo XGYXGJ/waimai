@@ -162,7 +162,9 @@
         <div class="goods-box" v-if="orderItems.length">
           <div class="goods-title">餐品明细（共 {{ totalItemQty }} 件）</div>
           <div class="goods-row" v-for="(it, idx) in orderItems" :key="idx">
-            <span class="goods-name">{{ it.dishName }}</span>
+            <span class="goods-name">
+              {{ it.dishName }}<span v-if="it.specText" style="color:#ff6034;font-size:11px;">（{{ it.specText }}）</span>
+            </span>
             <span class="goods-qty">× {{ it.quantity }}</span>
           </div>
         </div>

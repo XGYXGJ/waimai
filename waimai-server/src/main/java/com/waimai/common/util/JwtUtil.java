@@ -26,17 +26,20 @@ public class JwtUtil {
         return Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
     }
 
+    public static final String TYP_ACCESS = "access";
+    public static final String TYP_REFRESH = "refresh";
+
     public String genAccessToken(Long userId, String role) {
-        return gen(userId, role, accessTtlHours * 3600_000L);
+        return gen(userId, role, TYP_ACCESS, accessTtlHours * 3600_000L);
     }
 
     public String genRefreshToken(Long userId, String role) {
-        return gen(userId, role, refreshTtlDays * 24 * 3600_000L);
+        return gen(userId, role, TYP_REFRESH, refreshTtlDays * 24 * 3600_000L);
     }
 
     /** 按指定天数签发 refresh token（「N 天免登录」用） */
     public String genRefreshToken(Long userId, String role, long days) {
-        return gen(userId, role, days * 24 * 3600_000L);
+        return gen(userId, role, TYP_REFRESH, days * 24 * 3600_000L);
     }
 
     /**
@@ -48,6 +51,7 @@ public class JwtUtil {
         return Jwts.builder()
                 .subject(String.valueOf(userId))
                 .claim("role", role)
+                .claim("typ", TYP_REFRESH)
                 .issuedAt(now)
                 .expiration(expiration)
                 .signWith(key())
@@ -74,11 +78,12 @@ public class JwtUtil {
         }
     }
 
-    private String gen(Long userId, String role, long ttlMillis) {
+    private String gen(Long userId, String role, String typ, long ttlMillis) {
         Date now = new Date();
         return Jwts.builder()
                 .subject(String.valueOf(userId))
                 .claim("role", role)
+                .claim("typ", typ)
                 .issuedAt(now)
                 .expiration(new Date(now.getTime() + ttlMillis))
                 .signWith(key())
@@ -87,9 +92,27 @@ public class JwtUtil {
 
     /** 解析 token，返回 [userId, role]；无效返回 null */
     public String[] parse(String token) {
+        return parseWithExpectedType(token, null);
+    }
+
+    /** 仅接受 access token（拒绝拿 refresh token 充当业务访问凭证） */
+    public String[] parseAccess(String token) {
+        return parseWithExpectedType(token, TYP_ACCESS);
+    }
+
+    /** 仅接受 refresh token（拒绝拿 access token 反复换票） */
+    public String[] parseRefresh(String token) {
+        return parseWithExpectedType(token, TYP_REFRESH);
+    }
+
+    private String[] parseWithExpectedType(String token, String expectedType) {
         try {
             Claims c = Jwts.parser().verifyWith(key()).build()
                     .parseSignedClaims(token).getPayload();
+            String typ = c.get("typ", String.class);
+            if (expectedType != null && typ != null && !expectedType.equals(typ)) {
+                return null;
+            }
             return new String[]{c.getSubject(), c.get("role", String.class)};
         } catch (Exception e) {
             return null;

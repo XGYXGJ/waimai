@@ -146,8 +146,10 @@ onMounted(async () => {
     if (revRes.status === 'fulfilled' && revRes.value) {
       summary.value = revRes.value;
     }
-    if (mRes.status === 'fulfilled' && (mRes.value as any)?.merchant?.shopName) {
-      shopName.value = (mRes.value as any).merchant.shopName;
+    if (mRes.status === 'fulfilled' && mRes.value) {
+      const m: any = mRes.value;
+      const name = m.shopName || m.merchant?.shopName;
+      if (name) shopName.value = name;
     }
   } finally {
     loading.value = false;

@@ -46,12 +46,14 @@ public class OperationLogService {
 
     /** 分页查询（管理端），可按动作码过滤 */
     public Map<String, Object> page(String action, int page, int size) {
+        int p = Math.max(page, 1);
+        int s = Math.min(Math.max(size, 1), 200);
         QueryWrapper<OperationLog> qw = new QueryWrapper<OperationLog>()
                 .eq(action != null && !action.isBlank(), "action", action)
                 .orderByDesc("created_at").orderByDesc("id");
         long total = operationLogMapper.selectCount(qw);
         List<OperationLog> records = operationLogMapper.selectList(
-                qw.last("limit " + ((page - 1) * size) + "," + size));
+                qw.last("limit " + ((p - 1) * s) + "," + s));
         return Map.of("total", total, "records", records);
     }
 

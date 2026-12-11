@@ -27,7 +27,8 @@
           style="width: 130px"
           @change="onSearch"
         >
-          <el-option label="在线接单中" :value="1" />
+          <el-option label="在线空闲" :value="1" />
+          <el-option label="配送中" :value="2" />
           <el-option label="休息中" :value="0" />
         </el-select>
         <el-button type="primary" @click="onSearch">查询</el-button>
@@ -50,10 +51,10 @@
             <el-tag
               v-if="row.auditStatus === 1"
               size="small"
-              :type="row.workStatus === 1 ? 'success' : 'info'"
+              :type="row.workStatus === 2 ? 'warning' : row.workStatus === 1 ? 'success' : 'info'"
               style="margin-left: 6px"
             >
-              {{ row.workStatus === 1 ? '在线' : '休息' }}
+              {{ row.workStatus === 2 ? '配送中' : row.workStatus === 1 ? '空闲' : '休息' }}
             </el-tag>
             <el-tag v-if="row.accountStatus === 0" size="small" type="danger" style="margin-left: 6px">已封禁</el-tag>
           </template>
@@ -114,9 +115,9 @@
                 <el-tag
                   v-if="detail.rider.auditStatus === 1"
                   size="small"
-                  :type="detail.rider.workStatus === 1 ? 'success' : 'info'"
+                  :type="detail.rider.workStatus === 2 ? 'warning' : detail.rider.workStatus === 1 ? 'success' : 'info'"
                 >
-                  {{ detail.rider.workStatus === 1 ? '在线接单' : '休息中' }}
+                  {{ detail.rider.workStatus === 2 ? '配送中' : detail.rider.workStatus === 1 ? '在线空闲' : '休息中' }}
                 </el-tag>
                 <el-tag v-if="detail.rider.accountStatus === 0" size="small" type="danger">账号已封禁</el-tag>
               </div>

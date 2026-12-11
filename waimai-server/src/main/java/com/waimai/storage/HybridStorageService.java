@@ -63,6 +63,9 @@ public class HybridStorageService {
         return providers.get(name);
     }
 
+    /** 允许上传的安全图片扩展名白名单（拒绝 .svg/.html/.js 等可执行脚本文件，防止同源存储型 XSS） */
+    private static final Set<String> ALLOWED_UPLOAD_EXTS = Set.of(".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp");
+
     /** 统一文件上传：本地双写兜底 + 优先线上 OSS */
     public Map<String, Object> upload(MultipartFile file) throws IOException {
         if (file == null || file.isEmpty()) {
@@ -72,6 +75,9 @@ public class HybridStorageService {
         String ext = "";
         if (original != null && original.contains(".")) {
             ext = original.substring(original.lastIndexOf(".")).toLowerCase(Locale.ROOT);
+        }
+        if (!ALLOWED_UPLOAD_EXTS.contains(ext)) {
+            throw new IllegalArgumentException("仅支持上传 jpg/jpeg/png/gif/webp/bmp 格式的图片文件");
         }
         String dateDir = LocalDate.now().format(DAY_FMT);
         String relativeKey = dateDir + "/" + UUID.randomUUID().toString().replace("-", "") + ext;

@@ -46,7 +46,7 @@ public class ToolExecutor {
             }
 
             // 2. 权限校验
-            validatePermission(tool, request.getUserId());
+            validatePermission(tool, request.getUserId(), request.getUserRole());
 
             // 3. 参数校验（必填/类型），失败时返回 INVALID_PARAMS，便于 LLM 补全参数后重试
             List<String> paramErrors = tool.validateArgs(request.getArgs());
@@ -59,8 +59,9 @@ public class ToolExecutor {
                 return ToolResponse.error(msg, "INVALID_PARAMS");
             }
 
-            // 4. 二次确认（高风险操作）
-            if (tool.isRequiresConfirmation() && !Boolean.TRUE.equals(request.getConfirmed())) {
+            // 4. 二次确认（高风险写操作；若当前请求只是为了拉取交互表单如缺 reason/address，则放行返回表单卡片）
+            if (tool.isRequiresConfirmation() && !Boolean.TRUE.equals(request.getConfirmed())
+                    && !isFormPromptOnly(tool.getName(), request)) {
                 log.info("ℹ️  工具需要二次确认: {}", request.getToolName());
                 return ToolResponse.builder()
                     .success(false)
@@ -101,10 +102,23 @@ public class ToolExecutor {
         }
     }
 
+    /** 判断本次调用是否仅展示填写表单（未真正触发写操作，不应被二次确认拦截） */
+    private boolean isFormPromptOnly(String toolName, ToolRequest request) {
+        if ("apply_refund".equals(toolName)) {
+            String reason = request.getString("reason");
+            return reason == null || reason.isBlank();
+        }
+        if ("update_address".equals(toolName)) {
+            Object addr = request.getArgs() == null ? null : request.getArgs().get("address");
+            return addr == null;
+        }
+        return false;
+    }
+
     /**
      * 权限校验
      */
-    private void validatePermission(ToolDefinition tool, Long userId) {
+    private void validatePermission(ToolDefinition tool, Long userId, String userRole) {
         String[] requiredRoles = tool.getRequiredRoles();
 
         // 公开工具，无需校验
@@ -117,10 +131,11 @@ public class ToolExecutor {
             throw new IllegalArgumentException("此操作需要登录");
         }
 
-        // 注意：这里需要调用实际的权限校验方法
-        // 由于 waimai-ai-tool 是独立模块，不依赖具体的用户服务，
-        // 所以这里只做基础校验，具体权限校验由上层调用方负责
-        log.debug("✓ 权限校验通过: userId={}, requiredRoles={}",
-            userId, Arrays.toString(requiredRoles));
+        if (userRole != null && !userRole.isBlank()
+                && Arrays.stream(requiredRoles).noneMatch(r -> r.equalsIgnoreCase(userRole))) {
+            throw new IllegalArgumentException("当前账号角色无权执行该操作");
+        }
+        log.debug("✓ 权限校验通过: userId={}, userRole={}, requiredRoles={}",
+            userId, userRole, Arrays.toString(requiredRoles));
     }
 }

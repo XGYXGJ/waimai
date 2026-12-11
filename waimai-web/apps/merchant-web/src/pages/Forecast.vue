@@ -89,7 +89,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import * as echarts from 'echarts';
 import { apiForecast } from '@/api';
 
@@ -197,14 +197,17 @@ function renderMainChart() {
 
 function renderSparklines() {
   nextTick(() => {
+    // 先释放已卸载旧 DOM 上残留的 ECharts 实例，避免筛选后切回列表时迷你图变空白
+    sparkCharts.forEach((c) => {
+      try { c.dispose(); } catch {}
+    });
+    sparkCharts.clear();
     sparkRefs.forEach((el, dishId) => {
+      if (!el || !el.isConnected) return;
       const item = items.value.find((i) => i.dishId === dishId);
-      if (!item || !el) return;
-      let chart = sparkCharts.get(dishId);
-      if (!chart) {
-        chart = echarts.init(el);
-        sparkCharts.set(dishId, chart);
-      }
+      if (!item) return;
+      const chart = echarts.init(el);
+      sparkCharts.set(dishId, chart);
       const dates = (item.history || []).map((h: any) => h.date);
       const qtys = (item.history || []).map((h: any) => h.qty);
       chart.setOption({
@@ -228,6 +231,10 @@ function renderSparklines() {
     });
   });
 }
+
+watch(filteredItems, () => {
+  renderSparklines();
+});
 
 function onResize() {
   mainChart?.resize();

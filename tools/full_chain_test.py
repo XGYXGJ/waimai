@@ -7,6 +7,9 @@
 前置：后端已启动（默认 http://localhost:8081），docker 里 Redis/RabbitMQ 运行中。
 用法：python tools/full_chain_test.py [--base http://localhost:8081]
 """
+import base64
+import html
+import re
 import sys
 import time
 import uuid
@@ -44,10 +47,34 @@ def api(method, path, token=None, expect_code=200, **kw):
     return CLIENT.request(method, BASE + path, headers=headers, timeout=15, **kw)
 
 
+def solve_svg_captcha(data_url, captcha_type="math"):
+    """解析自研若依风格 SVG 验证码（仅用于本地自动化回归测试，同时支持 math 算术与 char 字符模式）"""
+    if not data_url or "," not in data_url:
+        return ""
+    raw_svg = base64.b64decode(data_url.split(",", 1)[1]).decode("utf-8", errors="ignore")
+    chars = [html.unescape(t) for t in re.findall(r"<text[^>]*>(.*?)</text>", raw_svg)]
+    text = "".join(chars).strip()
+    if captcha_type == "char":
+        return text
+    m = re.search(r"(\d+)\s*([+\-×*xX])\s*(\d+)", text)
+    if m:
+        a, op, b = int(m.group(1)), m.group(2), int(m.group(3))
+        if op == "+":
+            return str(a + b)
+        if op == "-":
+            return str(a - b)
+        return str(a * b)
+    return text
+
+
 def login(phone, password="123456"):
-    d, code, _ = unwrap(api("POST", "/api/auth/login",
-                            json={"phone": phone, "password": password}))
-    assert code == 200 and d and d.get("accessToken"), f"登录失败 {phone}: code={code}"
+    payload = {"phone": phone, "password": password}
+    cap, cap_code, _ = unwrap(api("GET", "/api/auth/captcha"))
+    if cap_code == 200 and isinstance(cap, dict) and cap.get("captchaEnabled", True) and cap.get("captchaId"):
+        payload["captchaId"] = cap["captchaId"]
+        payload["captchaCode"] = solve_svg_captcha(cap.get("image", ""), cap.get("captchaType", "math"))
+    d, code, msg = unwrap(api("POST", "/api/auth/login", json=payload))
+    assert code == 200 and d and d.get("accessToken"), f"登录失败 {phone}: code={code} msg={msg}"
     return d["accessToken"]
 
 
@@ -60,6 +87,11 @@ print("\n【一、公共接口】")
 
 d, code, _ = unwrap(api("GET", "/api/common/health"))
 check("健康检查 /common/health", code == 200)
+
+d, code, _ = unwrap(api("GET", "/api/auth/captcha", params={"preview": "true"}))
+check("若依图形验证码接口 /auth/captcha",
+      code == 200 and isinstance(d, dict) and str(d.get("image", "")).startswith("data:image/svg+xml;base64,"),
+      str(d)[:80])
 
 d, code, _ = unwrap(api("GET", "/api/common/config/map"))
 check("地图配置下发 jsKey/安全密钥", code == 200 and (d or {}).get("jsKey"), str(d)[:60])

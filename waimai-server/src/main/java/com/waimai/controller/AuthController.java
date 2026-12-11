@@ -57,7 +57,8 @@ public class AuthController {
     }
 
     @PostMapping("/refresh")
-    public R<Map<String, Object>> refresh(@RequestBody WebDTO.RefreshReq req) {
+    public R<Map<String, Object>> refresh(@RequestBody WebDTO.RefreshReq req, HttpServletRequest request) {
+        checkRate(request, "refresh");
         return R.ok(authService.refresh(req.getRefreshToken()));
     }
 

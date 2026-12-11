@@ -71,11 +71,11 @@ public class ScheduleJobs {
     public void aggregateDailySales() {
         log.info("[job] daily sales aggregate start");
         LocalDate yesterday = LocalDate.now().minusDays(1);
-        // 昨日完成的订单
+        // 昨日完成的订单（使用 delivered_time 而非 updated_at，避免历史单修改字段后重复计入昨日销量）
         List<Orders> orders = ordersMapper.selectList(new QueryWrapper<Orders>()
                 .eq("status", "DELIVERED")
-                .ge("updated_at", yesterday.atStartOfDay())
-                .lt("updated_at", LocalDate.now().atStartOfDay()));
+                .ge("delivered_time", yesterday.atStartOfDay())
+                .lt("delivered_time", LocalDate.now().atStartOfDay()));
         Map<Long, int[]> agg = new HashMap<>(); // dishId -> [qty, amount(分)]
         for (Orders o : orders) {
             for (OrderItem oi : orderItemMapper.selectList(
@@ -89,13 +89,23 @@ public class ScheduleJobs {
         for (Map.Entry<Long, int[]> e : agg.entrySet()) {
             Dish d = dishMapper.selectById(e.getKey());
             if (d == null) continue;
-            DishSalesDaily s = new DishSalesDaily();
-            s.setMerchantId(d.getMerchantId());
-            s.setDishId(e.getKey());
-            s.setStatDate(yesterday);
-            s.setQuantity(e.getValue()[0]);
-            s.setAmount(java.math.BigDecimal.valueOf(e.getValue()[1]).divide(java.math.BigDecimal.valueOf(100)));
-            dishSalesDailyMapper.insert(s);
+            java.math.BigDecimal amt = java.math.BigDecimal.valueOf(e.getValue()[1])
+                    .divide(java.math.BigDecimal.valueOf(100), 2, java.math.RoundingMode.HALF_UP);
+            DishSalesDaily exist = dishSalesDailyMapper.selectOne(new QueryWrapper<DishSalesDaily>()
+                    .eq("dish_id", e.getKey()).eq("stat_date", yesterday));
+            if (exist != null) {
+                exist.setQuantity(e.getValue()[0]);
+                exist.setAmount(amt);
+                dishSalesDailyMapper.updateById(exist);
+            } else {
+                DishSalesDaily s = new DishSalesDaily();
+                s.setMerchantId(d.getMerchantId());
+                s.setDishId(e.getKey());
+                s.setStatDate(yesterday);
+                s.setQuantity(e.getValue()[0]);
+                s.setAmount(amt);
+                dishSalesDailyMapper.insert(s);
+            }
         }
         log.info("[job] daily sales aggregate done, dishes={}", agg.size());
     }
@@ -104,13 +114,12 @@ public class ScheduleJobs {
 
     @Scheduled(cron = "0 0 0 * * ?")
     public void resetBidBudget() {
-        List<BidCampaign> list = bidCampaignMapper.selectList(
-                new QueryWrapper<BidCampaign>().eq("status", 1));
-        for (BidCampaign c : list) {
-            c.setTodaySpent(java.math.BigDecimal.ZERO);
-            bidCampaignMapper.updateById(c);
-        }
-        log.info("[job] bid budget reset done, campaigns={}", list.size());
+        // 包含生效与暂停的所有计划：当日暂停次日恢复时同样应归零今日消耗
+        int rows = bidCampaignMapper.update(null,
+                new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<BidCampaign>()
+                        .set("today_spent", java.math.BigDecimal.ZERO)
+                        .gt("today_spent", java.math.BigDecimal.ZERO));
+        log.info("[job] bid budget reset done, campaigns={}", rows);
     }
 
     /* ---------- 优惠券过期（每日 4:00） ---------- */
@@ -194,22 +203,31 @@ public class ScheduleJobs {
      */
     @Scheduled(cron = "0 */5 * * * ?")
     public void reconcileStock() {
-        List<Dish> dishes = dishMapper.selectList(new QueryWrapper<Dish>().eq("status", 1));
+        List<Dish> dishes = dishMapper.selectList(new QueryWrapper<Dish>().eq("status", 1).select("id"));
         int fixed = 0;
-        for (Dish d : dishes) {
-            String key = "dish:stock:" + d.getId();
-            String val = redis.opsForValue().get(key);
-            if (val == null) continue; // 未缓存的不处理（按需加载）
-            int dbStock = d.getStock() == null ? 0 : d.getStock();
-            Integer redisStock = null;
+        for (Dish brief : dishes) {
+            String key = "dish:stock:" + brief.getId();
             try {
-                redisStock = Integer.parseInt(val.trim());
-            } catch (NumberFormatException ignored) {
-                // 脏值直接按 DB 修复
-            }
-            if (redisStock == null || redisStock != dbStock) {
-                redis.opsForValue().set(key, String.valueOf(dbStock));
-                fixed++;
+                String val = redis.opsForValue().get(key);
+                if (val == null) continue; // 未缓存的不处理（按需加载）
+                // 逐条实时重查 DB 最新库存，避免批量旧快照覆盖并发下单后的扣减结果
+                Dish latest = dishMapper.selectById(brief.getId());
+                if (latest == null) continue;
+                int dbStock = latest.getStock() == null ? 0 : latest.getStock();
+                Integer redisStock = null;
+                try {
+                    redisStock = Integer.parseInt(val.trim());
+                } catch (NumberFormatException ignored) { }
+                // 若再次读 Redis 与首次不一致说明此刻正有并发下单，本轮跳过等下轮再对账
+                String valAgain = redis.opsForValue().get(key);
+                if (!val.equals(valAgain)) continue;
+                if (redisStock == null || redisStock != dbStock) {
+                    redis.opsForValue().set(key, String.valueOf(dbStock));
+                    fixed++;
+                }
+            } catch (Exception e) {
+                log.warn("[job] stock reconcile skipped (redis unavailable): {}", e.getMessage());
+                return;
             }
         }
         if (fixed > 0) log.warn("[job] stock reconcile fixed={}", fixed);

@@ -18,12 +18,15 @@ public class WsPusher {
 
     private final ObjectMapper mapper = new ObjectMapper();
 
-    /** 推送给指定用户（不在线则忽略，站内信兜底） */
+    /** 推送给指定用户（不在线则忽略，站内信兜底；对 session 加锁防并发推送触发 IllegalStateException） */
     public void pushToUser(Long userId, Map<String, Object> payload) {
         WebSocketSession session = WaimaiWsHandler.USER_SESSIONS.get(userId);
         if (session == null || !session.isOpen()) return;
         try {
-            session.sendMessage(new TextMessage(mapper.writeValueAsString(payload)));
+            String json = mapper.writeValueAsString(payload);
+            synchronized (session) {
+                if (session.isOpen()) session.sendMessage(new TextMessage(json));
+            }
         } catch (Exception e) {
             log.warn("push to {} fail: {}", userId, e.getMessage());
         }
@@ -91,10 +94,11 @@ public class WsPusher {
         extraWatchers.entrySet().removeIf(e -> e.getValue().isEmpty());
     }
 
-    /** 订单结束（送达/取消/退款）后释放该订单的观察登记 */
+    /** 订单结束（送达/取消/退款）后释放该订单的观察登记与订阅集合 */
     public void unwatchOrder(Long orderId) {
         if (orderId == null) return;
         extraWatchers.remove(orderId);
+        WaimaiWsHandler.ORDER_SUBSCRIBERS.remove(orderId);
     }
 
     /** orderId -> 需要额外接收骑手位置的用户（商家） */
@@ -110,7 +114,9 @@ public class WsPusher {
         WebSocketSession session = WaimaiWsHandler.USER_SESSIONS.get(userId);
         if (session != null && session.isOpen()) {
             try {
-                session.sendMessage(new TextMessage(json));
+                synchronized (session) {
+                    if (session.isOpen()) session.sendMessage(new TextMessage(json));
+                }
             } catch (Exception ignored) { }
         }
     }

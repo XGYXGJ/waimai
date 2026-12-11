@@ -40,6 +40,15 @@ public class AdminService {
     private final RecommendLogMapper recommendLogMapper;
     /** 管理端关键操作留痕（审核/退款/封禁/删评/竞价审核） */
     private final OperationLogService operationLogService;
+    private final TokenBlacklistService tokenBlacklistService;
+
+    private static int clampPage(int page) {
+        return Math.max(page, 1);
+    }
+
+    private static int clampSize(int size) {
+        return Math.min(Math.max(size, 1), 1000);
+    }
 
     /** 计入收入统计的订单状态：已支付且未被退款/取消 */
     private static final List<String> SETTLED_STATUS =
@@ -62,7 +71,8 @@ public class AdminService {
             qw.orderByDesc("created_at");
         }
         long total = merchantMapper.selectCount(qw);
-        List<Merchant> list = merchantMapper.selectList(qw.last("limit " + ((page - 1) * size) + "," + size));
+        int p = clampPage(page), s = clampSize(size);
+        List<Merchant> list = merchantMapper.selectList(qw.last("limit " + ((p - 1) * s) + "," + s));
         return Map.of("total", total, "records", list);
     }
 
@@ -524,6 +534,10 @@ public class AdminService {
         if (u == null) throw new BizException("用户不存在");
         u.setStatus(status);
         userMapper.updateById(u);
+        if (status != null && status == 0) {
+            // 封禁账号立即吊销该用户历史全部 Token（含已登录的 HTTP 与 WS）
+            tokenBlacklistService.revokeUserBeforeNow(id);
+        }
         operationLogService.record("CHANGE_USER_STATUS", "USER", id,
                 "账号状态改为 " + status + (status != null && status == 0 ? "（封禁）" : "（正常）"));
     }
@@ -758,16 +772,7 @@ public class AdminService {
     public void refund(Long orderId) {
         Orders o = ordersMapper.selectById(orderId);
         if (o == null) throw new BizException("订单不存在");
-        if (List.of("REFUNDED", "CANCELLED", "DELIVERED").contains(o.getStatus()))
-            throw new BizException("当前状态不可退款");
-        // 回补库存
-        for (OrderItem oi : orderItemMapper.selectList(new QueryWrapper<OrderItem>().eq("order_id", orderId))) {
-            orderService.restoreStock(oi.getDishId(), oi.getQuantity());
-        }
-        o.setStatus("REFUNDED");
-        o.setCancelBy("ADMIN");
-        o.setCancelReason("平台退款");
-        ordersMapper.updateById(o);
+        orderService.refundOrder(orderId, "ADMIN", "ADMIN", "平台退款", false);
         operationLogService.record("REFUND_ORDER", "ORDER", orderId,
                 "平台退款 " + o.getOrderNo() + "，金额 " + o.getPayAmount());
     }

@@ -14,6 +14,11 @@ public interface PaymentGateway {
     /** 按交易号查支付单，字段同上 */
     Map<String, Object> byTradeNo(String tradeNo);
 
+    /** 带用户归属校验的按交易号查询（防越权查他人支付流水） */
+    default Map<String, Object> byTradeNo(Long userId, String tradeNo) {
+        return byTradeNo(tradeNo);
+    }
+
     /** 重新发起支付（幂等复用 CREATED 支付单），返回含 tradeNo / payUrl */
     Map<String, Object> retry(Long userId, Long orderId);
 }

@@ -93,7 +93,11 @@ public class MerchantService {
             vo.put("score", score);
             natural.add(vo);
         }
-        if ("rating".equals(sortType)) natural.sort((a, b) -> Double.compare(((Number) b.get("score")).doubleValue(), ((Number) a.get("score")).doubleValue()));
+        if ("rating".equals(sortType)) {
+            natural.sort((a, b) -> Double.compare(
+                    ((Number) b.getOrDefault("rating", 0)).doubleValue(),
+                    ((Number) a.getOrDefault("rating", 0)).doubleValue()));
+        }
         else if ("sales".equals(sortType)) natural.sort((a, b) -> Long.compare(((Number) b.get("monthlySales")).longValue(), ((Number) a.get("monthlySales")).longValue()));
         else if ("distance".equals(sortType)) natural.sort(Comparator.comparingDouble(a -> ((Number) a.get("distanceKm")).doubleValue()));
         else natural.sort((a, b) -> Double.compare(((Number) b.get("score")).doubleValue(), ((Number) a.get("score")).doubleValue()));
@@ -188,6 +192,7 @@ public class MerchantService {
             item.put("isRecommend", d.getIsRecommend());
             item.put("tags", d.getTags());
             item.put("stock", d.getStock());
+            item.put("specsJson", d.getSpecsJson());
             bucket.add(item);
         }
 
@@ -302,8 +307,14 @@ public class MerchantService {
         if (req.getLng() != null) m.setLng(BigDecimal.valueOf(req.getLng()));
         if (req.getLat() != null) m.setLat(BigDecimal.valueOf(req.getLat()));
         if (req.getBusinessHours() != null) m.setBusinessHours(req.getBusinessHours());
-        if (req.getMinOrderAmount() != null) m.setMinOrderAmount(BigDecimal.valueOf(req.getMinOrderAmount()));
-        if (req.getDeliveryFee() != null) m.setDeliveryFee(BigDecimal.valueOf(req.getDeliveryFee()));
+        if (req.getMinOrderAmount() != null) {
+            if (req.getMinOrderAmount() < 0) throw new BizException("起送价不能为负数");
+            m.setMinOrderAmount(BigDecimal.valueOf(req.getMinOrderAmount()));
+        }
+        if (req.getDeliveryFee() != null) {
+            if (req.getDeliveryFee() < 0) throw new BizException("配送费不能为负数");
+            m.setDeliveryFee(BigDecimal.valueOf(req.getDeliveryFee()));
+        }
         // 配送范围：<=0 视为「清空」，回落到平台默认值
         if (req.getDeliveryRadiusKm() != null) {
             double r = req.getDeliveryRadiusKm();
@@ -316,7 +327,10 @@ public class MerchantService {
                 m.setDeliveryRadiusKm(BigDecimal.valueOf(r));
             }
         }
-        if (req.getPackageFee() != null) m.setPackageFee(BigDecimal.valueOf(req.getPackageFee()));
+        if (req.getPackageFee() != null) {
+            if (req.getPackageFee() < 0) throw new BizException("打包费不能为负数");
+            m.setPackageFee(BigDecimal.valueOf(req.getPackageFee()));
+        }
         if (req.getFullReductionJson() != null) m.setFullReductionJson(req.getFullReductionJson());
         if (req.getOpenStatus() != null) m.setOpenStatus(req.getOpenStatus());
         merchantMapper.updateById(m);

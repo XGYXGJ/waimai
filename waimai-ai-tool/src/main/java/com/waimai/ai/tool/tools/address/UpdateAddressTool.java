@@ -28,6 +28,7 @@ public class UpdateAddressTool {
         name = "update_address",
         description = "更新用户的收货地址。需要提供地址详细信息。",
         requiredRoles = {"USER"},
+        requiresConfirmation = true,
         cardType = "address_form",
         params = {
             @AiParam(name = "addressId", type = "integer", description = "要更新的收货地址 ID", required = true),

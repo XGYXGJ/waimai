@@ -196,13 +196,17 @@ public class PricingService {
             if (rawGroups == null || rawGroups.isEmpty()) return BigDecimal.ZERO;
             String[] chosen = specText.split("\\s*/\\s*");
             BigDecimal delta = BigDecimal.ZERO;
+            java.util.Set<Integer> matchedGroups = new java.util.HashSet<>();
             for (String token : chosen) {
                 String label = token.trim();
                 if (label.isEmpty()) continue;
-                for (Object gObj : rawGroups) {
+                for (int gi = 0; gi < rawGroups.size(); gi++) {
+                    if (matchedGroups.contains(gi)) continue;
+                    Object gObj = rawGroups.get(gi);
                     if (!(gObj instanceof Map<?, ?> g)) continue;
                     Object optsObj = g.get("options");
                     if (!(optsObj instanceof List<?> opts)) continue;
+                    boolean hit = false;
                     for (Object o : opts) {
                         if (!(o instanceof Map<?, ?> optMap)) continue;
                         Object optLabel = optMap.get("label");
@@ -214,9 +218,12 @@ public class PricingService {
                                     delta = delta.add(d);
                                 }
                             }
+                            matchedGroups.add(gi);
+                            hit = true;
                             break;
                         }
                     }
+                    if (hit) break;
                 }
             }
             return delta.setScale(2, RoundingMode.HALF_UP);

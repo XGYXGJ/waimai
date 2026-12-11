@@ -33,7 +33,7 @@
           <button type="button" class="group-clear-btn" @click="confirmClearGroup(g)">清空</button>
         </div>
 
-        <div class="cart-item" v-for="it in g.items" :key="it.dishId">
+        <div class="cart-item" v-for="it in g.items" :key="itemKey(it)">
           <div
             class="ci-thumb"
             :style="it.image ? { backgroundImage: `url(${it.image})`, backgroundSize: 'cover', backgroundPosition: 'center' } : {}"
@@ -43,6 +43,7 @@
           </div>
           <div class="ci-main">
             <div class="ci-name">{{ it.dishName }}</div>
+            <div class="ci-spec" v-if="it.specText" style="font-size:11px;color:#ff6034;margin-top:2px;">{{ it.specText }}</div>
             <div class="ci-price">
               <span class="price">{{ money(it.price) }}</span>
               <span class="ci-unit"> × {{ Number(it.quantity || 0) }}</span>
@@ -519,14 +520,18 @@ function qtyOf(item: any) {
 }
 
 function maxQty(item: any) {
-  const stock = Number(item.stock ?? MAX_QTY);
-  if (!Number.isFinite(stock) || stock <= 0) return MAX_QTY;
+  if (item.stock === null || item.stock === undefined) return MAX_QTY;
+  const stock = Number(item.stock);
+  if (!Number.isFinite(stock) || stock < 0) return MAX_QTY;
+  if (stock === 0) return 0;
   return Math.max(1, Math.min(stock, MAX_QTY));
 }
 
 function isStockShort(item: any) {
-  const stock = Number(item.stock ?? 0);
-  return stock > 0 && qtyOf(item) > stock;
+  if (item.stock === null || item.stock === undefined) return false;
+  const stock = Number(item.stock);
+  if (!Number.isFinite(stock)) return false;
+  return stock <= 0 || qtyOf(item) > stock;
 }
 
 function setQty(key: string, qty: number) {

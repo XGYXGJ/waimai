@@ -43,8 +43,10 @@
           费用明细
         </h2>
         <div class="dish-list" v-if="order.items && order.items.length">
-          <div class="dish-row" v-for="item in order.items" :key="item.dishId">
-            <span class="dish-name">{{ item.dishName }} × {{ item.quantity }}</span>
+          <div class="dish-row" v-for="(item, idx) in order.items" :key="`${item.dishId}-${item.specText || ''}-${idx}`">
+            <span class="dish-name">
+              {{ item.dishName }}<span v-if="item.specText" style="color:#ff6034;font-size:12px;">（{{ item.specText }}）</span> × {{ item.quantity }}
+            </span>
             <span class="dish-money">¥{{ money(item.price * item.quantity) }}</span>
           </div>
         </div>
@@ -61,7 +63,7 @@
           <span class="fee-value">¥{{ money(order.packageFee) }}</span>
         </div>
         <div class="fee-row" v-if="order.discountAmount > 0">
-          <span class="fee-label">优惠券</span>
+          <span class="fee-label">优惠抵扣（满减/券）</span>
           <span class="fee-value fee-cut">-¥{{ money(order.discountAmount) }}</span>
         </div>
       </section>
@@ -310,6 +312,9 @@ async function mockPayHere() {
 function closeCashier() {
   showCashier.value = false;
   stopPolling();
+  if (!expired.value && order.value?.status === 'PENDING_PAYMENT') {
+    startTimer();
+  }
 }
 
 async function cancel() {

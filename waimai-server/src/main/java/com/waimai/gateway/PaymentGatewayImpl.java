@@ -1,6 +1,7 @@
 package com.waimai.gateway;
 
 import com.waimai.ai.tool.gateway.PaymentGateway;
+import com.waimai.service.OrderService;
 import com.waimai.service.PaymentService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -15,6 +16,7 @@ import java.util.Map;
 public class PaymentGatewayImpl implements PaymentGateway {
 
     private final PaymentService paymentService;
+    private final OrderService orderService;
 
     @Override
     public Map<String, Object> byOrder(Long userId, Long orderId) {
@@ -24,6 +26,16 @@ public class PaymentGatewayImpl implements PaymentGateway {
     @Override
     public Map<String, Object> byTradeNo(String tradeNo) {
         return paymentService.byTradeNo(tradeNo);
+    }
+
+    @Override
+    public Map<String, Object> byTradeNo(Long userId, String tradeNo) {
+        Map<String, Object> payment = paymentService.byTradeNo(tradeNo);
+        Object orderIdObj = payment.get("orderId");
+        if (userId != null && orderIdObj instanceof Number n) {
+            orderService.requireOwned(n.longValue(), userId);
+        }
+        return payment;
     }
 
     @Override

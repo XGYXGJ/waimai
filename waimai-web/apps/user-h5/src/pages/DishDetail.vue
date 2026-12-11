@@ -55,8 +55,19 @@
             <span v-if="dish.isRecommend === 1" class="sign-tag">招牌</span>
             <h1 class="dish-title">{{ dish.name }}</h1>
           </div>
+          <van-button
+            v-if="hasSpecs"
+            size="small"
+            round
+            type="primary"
+            color="var(--wm-primary)"
+            :disabled="merchant.openStatus !== 1 || (dish.stock != null && dish.stock <= 0)"
+            @click="openSpecPicker"
+          >
+            {{ dish.stock != null && dish.stock <= 0 ? '已售罄' : (cartQty > 0 ? '选规格 (' + cartQty + ')' : '选规格') }}
+          </van-button>
           <van-stepper
-            v-if="cartQty > 0"
+            v-else-if="cartQty > 0"
             theme="round"
             button-size="26"
             :model-value="cartQty"
@@ -207,6 +218,39 @@
       </section>
     </div>
 
+    <!-- 菜品多规格选择弹窗 -->
+    <van-popup v-model:show="specPopupVisible" position="bottom" round :style="{ padding: '18px 16px 24px' }">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px;">
+        <strong style="font-size:16px;">{{ dish.name }}</strong>
+        <span style="font-size:18px;font-weight:700;color:var(--wm-primary);">¥{{ specComputedPrice.toFixed(2) }}</span>
+      </div>
+      <div v-for="(grp, gIdx) in specGroups" :key="gIdx" style="margin-bottom:14px;">
+        <div style="font-size:13px;color:#666;margin-bottom:8px;">{{ grp.name }}</div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;">
+          <button
+            v-for="(opt, oIdx) in grp.options"
+            :key="oIdx"
+            type="button"
+            @click="specSelected[grp.name] = opt"
+            :style="{
+              padding: '6px 14px',
+              borderRadius: '999px',
+              fontSize: '13px',
+              border: specSelected[grp.name]?.label === opt.label ? '1px solid var(--wm-primary)' : '1px solid #e5e7eb',
+              background: specSelected[grp.name]?.label === opt.label ? 'rgba(255, 87, 34, 0.1)' : '#f8f9fa',
+              color: specSelected[grp.name]?.label === opt.label ? 'var(--wm-primary)' : '#333',
+              cursor: 'pointer',
+            }"
+          >
+            {{ opt.label }}<span v-if="opt.delta > 0"> +¥{{ opt.delta }}</span>
+          </button>
+        </div>
+      </div>
+      <van-button block round type="primary" color="var(--wm-primary)" :loading="specAdding" @click="confirmAddSpec">
+        加入购物车（¥{{ specComputedPrice.toFixed(2) }}）
+      </van-button>
+    </van-popup>
+
     <!-- 底部悬浮购物车条 -->
     <div class="cart-dock">
       <div class="dock-left" @click="router.push(`/merchant/${merchantId}`)">
@@ -242,6 +286,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showImagePreview, showToast } from 'vant';
 import {
+  apiCartAdd,
   apiCartList,
   apiCartUpdate,
   apiDishDetail,
@@ -322,10 +367,72 @@ const comboGroups = computed(() => {
 const comboTotalItems = computed(() => comboItems.value.length);
 const previewReviews = computed(() => (reviewInfo.value.records || []).slice(0, 2));
 
-const cartQty = computed(() => {
-  const hit = cartItems.value.find((i) => Number(i.dishId) === dishId);
-  return hit ? Number(hit.quantity || 0) : 0;
+const specPopupVisible = ref(false);
+const specAdding = ref(false);
+const specSelected = ref<Record<string, { label: string; delta: number }>>({});
+
+const specGroups = computed<Array<{ name: string; options: Array<{ label: string; delta: number }> }>>(() => {
+  const raw = dish.value?.specsJson;
+  if (!raw) return [];
+  try {
+    const arr = JSON.parse(String(raw));
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .map((g: any) => ({
+        name: String(g.name || ''),
+        options: Array.isArray(g.options)
+          ? g.options.map((o: any) => ({ label: String(o.label || ''), delta: Number(o.delta || 0) }))
+          : [],
+      }))
+      .filter((g) => g.name && g.options.length > 0);
+  } catch {
+    return [];
+  }
 });
+
+const hasSpecs = computed(() => specGroups.value.length > 0);
+
+const specComputedPrice = computed(() => {
+  let total = Number(dish.value?.price || 0);
+  for (const opt of Object.values(specSelected.value)) {
+    total += Number(opt?.delta || 0);
+  }
+  return total;
+});
+
+function openSpecPicker() {
+  const init: Record<string, { label: string; delta: number }> = {};
+  for (const g of specGroups.value) {
+    init[g.name] = g.options[0];
+  }
+  specSelected.value = init;
+  specPopupVisible.value = true;
+}
+
+async function confirmAddSpec() {
+  if (specAdding.value) return;
+  const specText = specGroups.value
+    .map((g) => specSelected.value[g.name]?.label)
+    .filter(Boolean)
+    .join(' / ');
+  specAdding.value = true;
+  try {
+    await apiCartAdd(dishId, 1, specText);
+    await loadCart();
+    specPopupVisible.value = false;
+    showToast(`已加入：${dish.value.name}（${specText}）`);
+  } catch (e: any) {
+    showToast(e?.message || '加购失败');
+  } finally {
+    specAdding.value = false;
+  }
+}
+
+const cartQty = computed(() =>
+  cartItems.value
+    .filter((i) => Number(i.dishId) === dishId)
+    .reduce((sum, i) => sum + Number(i.quantity || 0), 0),
+);
 
 const totalCartQty = computed(() =>
   cartItems.value.reduce((s, i) => s + Number(i.quantity || 0), 0),

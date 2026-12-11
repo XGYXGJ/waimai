@@ -84,6 +84,10 @@ public class RiderService {
      * 退回按下单时间倒序（距离为 null 的排在有距离的之后，不会因为没定位就看不到单）。
      */
     public List<Map<String, Object>> grabHall(Long userId) {
+        Rider r = riderOf(userId);
+        if (r.getAuditStatus() == null || r.getAuditStatus() != 1) {
+            throw new BizException(ResultCode.FORBIDDEN, "骑手资质尚未审核通过，暂不可进入抢单大厅");
+        }
         List<Orders> list = ordersMapper.selectList(new QueryWrapper<Orders>()
                 .isNull("rider_id")
                 .in("status", "ACCEPTED", "WAITING_PICKUP")
@@ -135,7 +139,11 @@ public class RiderService {
      * 而不是在这里硬编码 —— 硬编码会在「同时接两单、送完其中一单」时误判为空闲。
      */
     public void grab(Long userId, Long orderId) {
-        Long riderId = riderIdOf(userId);
+        Rider r = riderOf(userId);
+        if (r.getAuditStatus() == null || r.getAuditStatus() != 1) {
+            throw new BizException(ResultCode.FORBIDDEN, "骑手资质尚未审核通过，暂不可抢单");
+        }
+        Long riderId = r.getId();
         orderService.grabOrder(orderId, riderId);
         refreshWorkStatus(riderId);
         // 商家从此也能看到骑手位置（接单即登记，之后每次广播都会推给它）
@@ -459,6 +467,13 @@ public class RiderService {
      */
     public Map<String, Object> getRoute(Long orderId) {
         return getRoute(orderId, null, null);
+    }
+
+    public Map<String, Object> getRoute(Long userId, Long orderId, Double fromLng, Double fromLat) {
+        if (userId != null && !orderService.canTrack(userId, orderId)) {
+            throw new BizException(ResultCode.FORBIDDEN, "无权查看该订单配送路线");
+        }
+        return getRoute(orderId, fromLng, fromLat);
     }
 
     public Map<String, Object> getRoute(Long orderId, Double fromLng, Double fromLat) {

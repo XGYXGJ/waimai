@@ -44,7 +44,8 @@ public class ShopTrafficService {
             "DIRECT", "直接/其他进入"
     );
 
-    private static final Set<String> EXCLUDED_ORDER_STATUS = Set.of("CANCELLED", "REFUNDED");
+    /** 与管理端大屏口径一致：排除未支付、已取消、已退款订单 */
+    private static final Set<String> EXCLUDED_ORDER_STATUS = Set.of("PENDING_PAYMENT", "CANCELLED", "REFUNDED");
     private static final DateTimeFormatter MD_FMT = DateTimeFormatter.ofPattern("MM-dd");
 
     private final ShopTrafficEventMapper trafficMapper;

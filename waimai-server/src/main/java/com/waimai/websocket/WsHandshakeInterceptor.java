@@ -1,6 +1,7 @@
 package com.waimai.websocket;
 
 import com.waimai.common.util.JwtUtil;
+import com.waimai.service.TokenBlacklistService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
@@ -15,31 +16,39 @@ import java.util.Map;
 
 /**
  * WebSocket 握手鉴权：/ws?token=xxx
- * 校验通过后把 userId / role 放入 attributes。
+ * 校验 Access Token 签名、登出黑名单及改密/封禁吊销状态，通过后把 userId / role 放入 attributes。
  */
 @Component
 public class WsHandshakeInterceptor implements HandshakeInterceptor {
 
     private final JwtUtil jwtUtil;
+    private final TokenBlacklistService tokenBlacklistService;
 
-    public WsHandshakeInterceptor(JwtUtil jwtUtil) {
+    public WsHandshakeInterceptor(JwtUtil jwtUtil, TokenBlacklistService tokenBlacklistService) {
         this.jwtUtil = jwtUtil;
+        this.tokenBlacklistService = tokenBlacklistService;
     }
 
     @Override
     public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response,
                                     WebSocketHandler wsHandler, Map<String, Object> attributes) {
         String token = extractToken(request.getURI());
-        if (token == null) {
+        if (token == null || token.isBlank()) {
             response.setStatusCode(HttpStatus.UNAUTHORIZED);
             return false;
         }
-        String[] parsed = jwtUtil.parse(token);
+        String[] parsed = jwtUtil.parseAccess(token);
         if (parsed == null) {
             response.setStatusCode(HttpStatus.UNAUTHORIZED);
             return false;
         }
-        attributes.put("userId", Long.valueOf(parsed[0]));
+        Long uid = Long.valueOf(parsed[0]);
+        if (tokenBlacklistService.isBlacklisted(token)
+                || tokenBlacklistService.isRevokedByPasswordChange(uid, jwtUtil.issuedAt(token))) {
+            response.setStatusCode(HttpStatus.UNAUTHORIZED);
+            return false;
+        }
+        attributes.put("userId", uid);
         attributes.put("role", parsed[1]);
         return true;
     }

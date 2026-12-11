@@ -28,6 +28,7 @@ public class UserService {
     private final SearchHistoryMapper searchHistoryMapper;
     private final UserBehaviorMapper behaviorMapper;
     private final AmapClient amapClient;
+    private final TokenBlacklistService tokenBlacklistService;
 
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
@@ -46,6 +47,7 @@ public class UserService {
         if (req.getAvatar() != null) {
             u.setAvatar(req.getAvatar().trim());
         }
+        boolean passwordChanged = false;
         if (req.getNewPassword() != null && !req.getNewPassword().isBlank()) {
             String newPwd = req.getNewPassword().trim();
             if (newPwd.length() < 6) throw new BizException("新密码长度不能少于 6 位");
@@ -53,8 +55,13 @@ public class UserService {
                 throw new BizException("原密码不正确");
             }
             u.setPasswordHash(passwordEncoder.encode(newPwd));
+            passwordChanged = true;
         }
         userMapper.updateById(u);
+        if (passwordChanged) {
+            // 与 /auth/change-password 保持一致：改密后立即吊销历史全部 Token
+            tokenBlacklistService.revokeUserBeforeNow(userId);
+        }
 
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("id", u.getId());

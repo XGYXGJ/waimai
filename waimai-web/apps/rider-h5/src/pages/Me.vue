@@ -50,7 +50,7 @@
       </van-cell>
       <van-cell title="在途订单" :value="`${info?.inFlightOrders ?? 0} 单`" />
       <van-cell title="售后工单（只读）" is-link @click="openTickets" />
-      <van-cell title="订单沟通" is-link @click="router.push('/')" />
+      <van-cell title="订单沟通" is-link @click="router.push('/messages')" />
       <van-cell title="修改密码" is-link @click="openPwdSheet" />
     </van-cell-group>
 

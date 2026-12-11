@@ -123,7 +123,7 @@ const cards = computed(() => {
   return [
     { label: 'GMV（用户实付）', value: `¥${num(d.gmv)}`, color: '#007aff', sub: '含配送费与打包费' },
     { label: '平台收入', value: `¥${num(d.platformIncome)}`, color: '#ff3b30', sub: '商家抽成 + 骑手抽成' },
-    { label: '商家收入', value: `¥${num(d.merchantIncome)}`, color: '#28a745', sub: `未扣 ${pct(rate.value?.merchantRate)} 抽成后净收入` },
+    { label: '商家收入', value: `¥${num(d.merchantIncome)}`, color: '#28a745', sub: `扣除 ${pct(rate.value?.merchantRate)} 抽成后净收入` },
     { label: '骑手收入', value: `¥${num(d.riderIncome)}`, color: '#ff9500', sub: '配送费净收入' },
   ];
 });

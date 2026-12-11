@@ -90,31 +90,53 @@ public class CouponService {
         return result;
     }
 
+    @org.springframework.transaction.annotation.Transactional
     public void receive(Long userId, Long couponId) {
-        Coupon c = couponMapper.selectById(couponId);
-        if (c == null || c.getStatus() != 1) throw new BizException("优惠券不存在或已下架");
-        if (LocalDateTime.now().isBefore(c.getStartTime()) || LocalDateTime.now().isAfter(c.getEndTime())) {
-            throw new BizException("不在领取时间内");
+        // 同用户同券短锁：防止并发连点绕过限领次数
+        String lockKey = "coupon:claim:lock:" + couponId + ":" + userId;
+        Boolean locked = Boolean.TRUE;
+        try {
+            locked = redis.opsForValue().setIfAbsent(lockKey, "1", java.time.Duration.ofSeconds(5));
+        } catch (Exception ignored) { }
+        if (Boolean.FALSE.equals(locked)) {
+            throw new BizException("领取中，请勿重复点击");
         }
-        // Redis 原子计数控制总量
-        if (c.getTotalCount() > 0) {
-            Long cnt = redis.opsForValue().increment("coupon:received:" + couponId);
-            if (cnt > c.getTotalCount()) {
-                redis.opsForValue().decrement("coupon:received:" + couponId);
+        try {
+            Coupon c = couponMapper.selectById(couponId);
+            if (c == null || c.getStatus() == null || c.getStatus() != 1) throw new BizException("优惠券不存在或已下架");
+            if (LocalDateTime.now().isBefore(c.getStartTime()) || LocalDateTime.now().isAfter(c.getEndTime())) {
+                throw new BizException("不在领取时间内");
+            }
+            // 先校验个人限领，避免重复点击污染总量计数
+            int perLimit = c.getPerUserLimit() == null || c.getPerUserLimit() <= 0 ? 1 : c.getPerUserLimit();
+            Long mine = userCouponMapper.selectCount(new QueryWrapper<UserCoupon>()
+                    .eq("user_id", userId).eq("coupon_id", couponId));
+            if (mine >= perLimit) throw new BizException("已达限领数量");
+
+            // 数据库原子扣减总量，避免 Redis 重启超发与非原子 updateById 丢失更新
+            com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Coupon> uw =
+                    new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Coupon>()
+                            .setSql("received_count = IFNULL(received_count, 0) + 1")
+                            .eq("id", couponId)
+                            .eq("status", 1);
+            if (c.getTotalCount() != null && c.getTotalCount() > 0) {
+                uw.apply("IFNULL(received_count, 0) < total_count");
+            }
+            int updated = couponMapper.update(null, uw);
+            if (updated == 0) {
                 throw new BizException("优惠券已抢完");
             }
-        }
-        // 限领校验
-        Long mine = userCouponMapper.selectCount(new QueryWrapper<UserCoupon>()
-                .eq("user_id", userId).eq("coupon_id", couponId));
-        if (mine >= c.getPerUserLimit()) throw new BizException("已达限领数量");
 
-        UserCoupon uc = new UserCoupon();
-        uc.setCouponId(couponId);
-        uc.setUserId(userId);
-        userCouponMapper.insert(uc);
-        c.setReceivedCount(c.getReceivedCount() + 1);
-        couponMapper.updateById(c);
+            UserCoupon uc = new UserCoupon();
+            uc.setCouponId(couponId);
+            uc.setUserId(userId);
+            uc.setStatus(0);
+            userCouponMapper.insert(uc);
+        } finally {
+            try {
+                redis.delete(lockKey);
+            } catch (Exception ignored) { }
+        }
     }
 
     public Map<String, Object> myCoupons(Long userId, Integer status) {
@@ -247,13 +269,17 @@ public class CouponService {
     /* ---------- 订单侧核销/回滚 ---------- */
 
     public void useCoupon(Long userCouponId, Long orderId) {
-        UserCoupon uc = userCouponMapper.selectById(userCouponId);
-        if (uc == null) throw new BizException(ResultCode.COUPON_INVALID, "优惠券不存在");
-        if (uc.getStatus() != 0) throw new BizException(ResultCode.COUPON_INVALID, "优惠券不可用");
-        uc.setStatus(1);
-        uc.setUsedAt(LocalDateTime.now());
-        uc.setOrderId(orderId);
-        userCouponMapper.updateById(uc);
+        // 原子条件更新 status=0 -> 1，杜绝并发下单“一券多用”
+        int rows = userCouponMapper.update(null,
+                new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<UserCoupon>()
+                        .set("status", 1)
+                        .set("used_at", LocalDateTime.now())
+                        .set("order_id", orderId)
+                        .eq("id", userCouponId)
+                        .eq("status", 0));
+        if (rows == 0) {
+            throw new BizException(ResultCode.COUPON_INVALID, "优惠券不存在或已被使用");
+        }
     }
 
     public void revertCoupon(Long userCouponId) {

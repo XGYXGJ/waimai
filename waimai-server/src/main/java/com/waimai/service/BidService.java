@@ -104,16 +104,24 @@ public class BidService {
         return result;
     }
 
-    /** 记录一次广告曝光/点击（计费）。CPC 计费：点击时扣费，费用=出价。 */
+    /** 记录一次广告曝光/点击（计费）。CPC 计费：点击时原子扣减日预算，未生效计划不扣费。 */
     public void log(Long campaignId, Long userId, Integer position, Integer clicked) {
         BidCampaign c = campaignMapper.selectById(campaignId);
-        if (c == null) return;
-        BigDecimal cost = (clicked != null && clicked == 1) ? c.getBid() : BigDecimal.ZERO;
+        if (c == null || c.getStatus() == null || c.getStatus() != 1) return;
+        java.time.LocalDate today = java.time.LocalDate.now();
+        if (c.getStartDate() != null && today.isBefore(c.getStartDate())) return;
+        if (c.getEndDate() != null && today.isAfter(c.getEndDate())) return;
+
+        BigDecimal cost = (clicked != null && clicked == 1 && c.getBid() != null) ? c.getBid() : BigDecimal.ZERO;
         if (cost.compareTo(BigDecimal.ZERO) > 0) {
-            // 预算控制
-            if (c.getTodaySpent().add(cost).compareTo(c.getDailyBudget()) > 0) return;
-            c.setTodaySpent(c.getTodaySpent().add(cost));
-            campaignMapper.updateById(c);
+            // 原子条件更新日消耗，防止并发超预算或丢失计费
+            int updated = campaignMapper.update(null,
+                    new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<BidCampaign>()
+                            .setSql("today_spent = IFNULL(today_spent, 0) + " + cost.toPlainString())
+                            .eq("id", campaignId)
+                            .eq("status", 1)
+                            .apply("IFNULL(today_spent, 0) + " + cost.toPlainString() + " <= daily_budget"));
+            if (updated == 0) return;
         }
         BidLog log = new BidLog();
         log.setCampaignId(campaignId);

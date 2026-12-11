@@ -63,6 +63,8 @@ public class ImService {
     private final UserMapper userMapper;
     private final NotificationService notificationService;
     private final WsPusher wsPusher;
+    @org.springframework.context.annotation.Lazy
+    private final OrderService orderService;
 
     private final ObjectMapper om = new ObjectMapper();
 
@@ -287,12 +289,20 @@ public class ImService {
 
         String type = req.getType() == null ? "OTHER" : req.getType().trim().toUpperCase();
         if (!TICKET_TYPES.contains(type)) throw new BizException("工单类型不支持：" + type);
-        String reason = req.getReason() == null ? "" : req.getReason().trim();
+        Orders order = ordersMapper.selectById(s.getOrderId());
+        if (order == null) throw new BizException("关联订单不存在");
+        if ("REFUND".equals(type) && List.of("PENDING_PAYMENT", "CANCELLED", "REFUNDED").contains(order.getStatus())) {
+            throw new BizException("当前订单状态不支持发起退款工单");
+        }
+        String reason = req.getReason() == null ? "" : com.waimai.common.util.SensitiveWordUtil.filter(req.getReason().trim());
         if (reason.isEmpty()) throw new BizException("请填写申请原因");
         if (reason.length() > 500) reason = reason.substring(0, 500);
         BigDecimal amount = req.getAmount() == null ? BigDecimal.ZERO : req.getAmount();
         if (amount.compareTo(BigDecimal.ZERO) < 0) throw new BizException("金额不能为负");
-        if (amount.compareTo(new BigDecimal("999999")) > 0) throw new BizException("金额超出范围");
+        BigDecimal maxPay = order.getPayAmount() == null ? BigDecimal.ZERO : order.getPayAmount();
+        if (amount.compareTo(maxPay) > 0) {
+            throw new BizException("申请金额不能超过订单实付金额 ¥" + maxPay);
+        }
 
         List<String> images = req.getImages() == null ? List.of()
                 : req.getImages().stream().filter(Objects::nonNull)
@@ -461,10 +471,23 @@ public class ImService {
 
         String action = req == null || req.getAction() == null ? "" : req.getAction().trim().toUpperCase();
         if (!TICKET_ACTIONS.contains(action)) throw new BizException("处理动作不支持：" + action);
-        String reply = req.getReply() == null ? "" : req.getReply().trim();
+        // 终态工单禁止被反复改写状态
+        if (Set.of("APPROVED", "REJECTED", "CLOSED").contains(t.getStatus())) {
+            throw new BizException("该售后工单已处理完成，不可重复操作");
+        }
+        String reply = req.getReply() == null ? "" : com.waimai.common.util.SensitiveWordUtil.filter(req.getReply().trim());
         if (reply.length() > 500) reply = reply.substring(0, 500);
         if (("APPROVED".equals(action) || "REJECTED".equals(action)) && reply.isEmpty()) {
             throw new BizException("请填写处理意见");
+        }
+
+        // 商家同意退款工单时，真正联动触发订单原子退款（更新支付单、退优惠券、按需回补库存）
+        if ("APPROVED".equals(action) && "REFUND".equals(t.getType()) && t.getOrderId() != null) {
+            Orders ord = ordersMapper.selectById(t.getOrderId());
+            if (ord != null && !Set.of("REFUNDED", "CANCELLED", "PENDING_PAYMENT").contains(ord.getStatus())) {
+                orderService.refundOrder(t.getOrderId(), "merchant:" + userId, "MERCHANT",
+                        "售后退款工单通过：" + reply, true);
+            }
         }
 
         t.setStatus(action);
@@ -703,6 +726,7 @@ public class ImService {
             m.put("quantity", it.getQuantity());
             m.put("price", it.getPrice());
             m.put("image", it.getImage());
+            m.put("specText", it.getSpecText());
             return m;
         }).collect(Collectors.toList()));
         return snap;

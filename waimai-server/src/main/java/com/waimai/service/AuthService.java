@@ -61,10 +61,12 @@ public class AuthService {
 
     @Transactional
     public Map<String, Object> register(WebDTO.RegisterReq req) {
-        if (req.getPhone() == null || req.getPhone().isBlank()
+        String phone = req.getPhone() == null ? "" : req.getPhone().trim();
+        if (!phone.matches("^1\\d{10}$")
                 || req.getPassword() == null || req.getPassword().length() < 6) {
-            throw new BizException(ResultCode.PARAM_ERROR, "手机号必填，密码至少6位");
+            throw new BizException(ResultCode.PARAM_ERROR, "请输入 11 位手机号，且密码至少 6 位");
         }
+        req.setPhone(phone);
         String role = req.getRole() == null ? "USER" : req.getRole();
         if (!REGISTERABLE.contains(role)) {
             throw new BizException(ResultCode.PARAM_ERROR, "不支持的注册角色");
@@ -347,7 +349,7 @@ public class AuthService {
     }
 
     public Map<String, Object> refresh(String refreshToken) {
-        String[] parsed = jwtUtil.parse(refreshToken);
+        String[] parsed = jwtUtil.parseRefresh(refreshToken);
         if (parsed == null) throw new BizException(ResultCode.UNAUTHORIZED, "refreshToken无效");
         Long uid = Long.valueOf(parsed[0]);
         if (tokenBlacklistService.isBlacklisted(refreshToken)
@@ -361,6 +363,8 @@ public class AuthService {
         }
         User user = userMapper.selectById(uid);
         if (user == null || user.getStatus() == 0) throw new BizException(ResultCode.UNAUTHORIZED, "账号不可用");
+        // 轮换作废旧 refreshToken，防止同一 refreshToken 被重复窃取重放
+        tokenBlacklistService.blacklist(refreshToken, expiresAt);
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("accessToken", jwtUtil.genAccessToken(user.getId(), user.getRole()));
         resp.put("refreshToken", jwtUtil.genRefreshTokenUntil(user.getId(), user.getRole(), expiresAt));

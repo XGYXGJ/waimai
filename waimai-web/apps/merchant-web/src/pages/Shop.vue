@@ -32,8 +32,8 @@
             <span class="locator-hint">{{ locating ? '定位中...' : '点击地图或拖动标记选择店铺位置' }}</span>
           </div>
           <div class="coords-row">
-            <el-input v-model="form.lng" placeholder="经度" readonly style="width: 140px" />
-            <el-input v-model="form.lat" placeholder="纬度" readonly style="width: 140px" />
+            <el-input v-model="form.lng" placeholder="经度（可手动输入）" style="width: 160px" />
+            <el-input v-model="form.lat" placeholder="纬度（可手动输入）" style="width: 160px" />
           </div>
         </div>
       </el-form-item>

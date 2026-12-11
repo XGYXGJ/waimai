@@ -221,13 +221,13 @@ async function grab(id: number) {
 }
 
 async function reportAndSave(lng: number, lat: number, silent = false) {
-  let text = savedLoc.value?.text;
+  let text = '';
   try {
     await loadAmap(['AMap.Geocoder']);
     const addr = await reverseGeocode(lng, lat);
     if (addr) text = addr;
   } catch {
-    /* 逆地理编码失败时回退坐标展示 */
+    /* 逆地理编码失败时回退坐标展示，不再沿用旧定位地名 */
   }
   if (!text) text = `已定位 (${lat.toFixed(3)}, ${lng.toFixed(3)})`;
   savedLoc.value = setSavedLocation({ lng, lat, text });

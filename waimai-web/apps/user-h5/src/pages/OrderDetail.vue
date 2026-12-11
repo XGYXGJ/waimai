@@ -43,6 +43,24 @@
       </ol>
     </section>
 
+    <!-- 商品清单（含多规格标签） -->
+    <section class="card" v-if="orderItems.length">
+      <h2 class="card-title">
+        <van-icon name="bag-o" size="16" class="title-icon" />
+        {{ order.shopName || '商品清单' }}
+      </h2>
+      <div class="dish-list">
+        <div class="dish-row" v-for="(it, idx) in orderItems" :key="`${it.dishId}-${it.specText || ''}-${idx}`">
+          <div class="dish-main">
+            <div class="dish-name">{{ it.dishName || it.name }}</div>
+            <div class="dish-spec" v-if="it.specText">{{ it.specText }}</div>
+          </div>
+          <div class="dish-qty">x{{ it.quantity }}</div>
+          <div class="dish-price tabular-nums">¥{{ money(Number(it.price || 0) * Number(it.quantity || 1)) }}</div>
+        </div>
+      </div>
+    </section>
+
     <!-- 订单信息 -->
     <section class="card">
       <h2 class="card-title">
@@ -80,13 +98,19 @@
       <van-button round block type="primary" color="var(--wm-primary)" class="act-btn" @click="pay">去支付</van-button>
       <van-button round block plain class="act-btn act-btn--sub" @click="cancel">取消订单</van-button>
     </section>
-    <section class="actions" v-if="order.status === 'DELIVERING'">
+    <section class="actions" v-if="order.status === 'PAID'">
+      <van-button round block plain type="danger" class="act-btn" @click="cancel">取消并原路退款</van-button>
+    </section>
+    <section class="actions" v-if="order.status === 'DELIVERING' || order.status === 'WAITING_PICKUP'">
       <van-button round block type="primary" color="var(--wm-primary)" class="act-btn" @click="track">追踪骑手</van-button>
+    </section>
+    <section class="actions" v-if="order.status === 'DELIVERED'">
+      <van-button round block type="primary" color="var(--wm-primary)" class="act-btn" @click="goReview">去评价</van-button>
     </section>
     <section class="actions">
       <van-button round block plain class="act-btn act-btn--contact" :loading="opening" @click="contactMerchant">
         <van-icon name="chat-o" size="16" class="btn-icon" />
-        联系商家 / 骑手
+        联系商家 / 骑手（售后退款）
       </van-button>
     </section>
   </div>
@@ -95,8 +119,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { showToast } from 'vant';
-import { apiOrderDetail, apiOrderPay, apiOrderCancel, apiImOpen } from '@/api';
+import { showToast, showConfirmDialog } from 'vant';
+import { apiOrderDetail, apiOrderCancel, apiImOpen } from '@/api';
 
 const route = useRoute();
 const router = useRouter();
@@ -169,23 +193,31 @@ function money(v: any) {
   return Number(v || 0).toFixed(2);
 }
 
-async function pay() {
-  try {
-    await apiOrderPay(orderId);
-    showToast('支付成功');
-    load();
-  } catch (e: any) {
-    showToast(e.message);
-  }
+const orderItems = computed(() => (Array.isArray(order.value?.items) ? order.value.items : []));
+
+function pay() {
+  router.push(`/pay/${orderId}`);
+}
+
+function goReview() {
+  router.push(`/orders/${orderId}/review`);
 }
 
 async function cancel() {
+  try {
+    await showConfirmDialog({
+      title: '取消订单',
+      message: order.value?.status === 'PAID' ? '取消后实付金额将自动原路退回，确定取消吗？' : '确定要取消该订单吗？',
+    });
+  } catch {
+    return;
+  }
   try {
     await apiOrderCancel(orderId);
     showToast('已取消');
     load();
   } catch (e: any) {
-    showToast(e.message);
+    showToast(e.message || '取消失败');
   }
 }
 
@@ -417,5 +449,59 @@ onMounted(load);
 .btn-icon {
   margin-right: var(--wm-space-1);
   vertical-align: -2px;
+}
+
+.dish-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.dish-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 0.5px solid var(--wm-border);
+}
+
+.dish-row:last-child {
+  border-bottom: none;
+}
+
+.dish-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.dish-name {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--wm-text-1);
+}
+
+.dish-spec {
+  margin-top: 3px;
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--wm-primary-50);
+  color: var(--wm-primary);
+  font-size: 11px;
+}
+
+.dish-qty {
+  font-size: 13px;
+  color: var(--wm-text-3);
+  padding-top: 1px;
+}
+
+.dish-price {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--wm-text-1);
+  min-width: 56px;
+  text-align: right;
 }
 </style>

@@ -598,10 +598,13 @@ public class AiService {
     /* ---------- 销量预测 ---------- */
 
     public Map<String, Object> forecast(Long merchantUserId) {
-        Long merchantId = merchantMapper.selectList(
+        List<Merchant> list = merchantMapper.selectList(
                 new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Merchant>()
-                        .eq("user_id", merchantUserId).last("limit 1"))
-                .get(0).getId();
+                        .eq("user_id", merchantUserId).last("limit 1"));
+        if (list.isEmpty()) {
+            throw new com.waimai.common.exception.BizException("当前账号未绑定商户");
+        }
+        Long merchantId = list.get(0).getId();
 
         List<Dish> dishes = dishMapper.selectList(
                 new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Dish>()

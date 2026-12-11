@@ -242,13 +242,18 @@ public class OrderService {
                             + trim(radius) + "km 配送范围，请更换地址或选择其他商家");
         }
 
-        // 加入购物车之后菜品可能被下架：下单前必须再确认一次，
-        // 否则会出现「已下架的菜照样能下单」。
+        // 加入购物车之后菜品可能被下架或改价：下单前按 DB 最新菜品与规格重算单价，
+        // 既挡住已下架菜品，也杜绝提前加购按历史低价结算。
         for (Map<String, Object> item : items) {
             Dish d = dishMapper.selectById(((Number) item.get("dishId")).longValue());
             if (d == null || d.getStatus() != 1) {
                 throw new BizException("「" + item.get("dishName") + "」已下架，请在购物车中移除后重新下单");
             }
+            String specText = item.get("specText") == null ? null : String.valueOf(item.get("specText"));
+            BigDecimal specDelta = pricingService.calcSpecDelta(d.getSpecsJson(), specText);
+            BigDecimal latestUnitPrice = d.getPrice().add(specDelta).setScale(2, RoundingMode.HALF_UP);
+            item.put("price", latestUnitPrice);
+            item.put("dishName", d.getName());
         }
 
         BigDecimal dishAmount = sumDishAmount(items);
@@ -449,27 +454,69 @@ public class OrderService {
     /** 用户取消：待支付→CANCELLED；已支付未接单→REFUNDED（自动全额退款） */
     @Transactional
     public void cancelByUser(Long userId, Long orderId) {
+        cancelByUser(userId, orderId, null);
+    }
+
+    @Transactional
+    public void cancelByUser(Long userId, Long orderId, String customReason) {
         Orders order = requireOwned(orderId, userId);
         String from = order.getStatus();
+        String cleanReason = (customReason != null && !customReason.isBlank()) ? customReason.trim() : null;
         if ("PENDING_PAYMENT".equals(from)) {
             if (!transit(orderId, "PENDING_PAYMENT", "CANCELLED", "user:" + userId)) {
                 throw new BizException(ResultCode.ORDER_STATUS_CHANGED, "订单状态已变更");
             }
-            markCancel(orderId, "用户取消", "USER");
+            markCancel(orderId, cleanReason != null ? cleanReason : "用户取消", "USER");
         } else if ("PAID".equals(from)) {
             if (!transit(orderId, "PAID", "REFUNDED", "user:" + userId)) {
                 throw new BizException(ResultCode.ORDER_STATUS_CHANGED, "商家已接单，无法取消");
             }
-            markCancel(orderId, "用户取消（自动退款）", "USER");
+            markCancel(orderId, cleanReason != null ? cleanReason : "用户取消（自动退款）", "USER");
             markPaymentRefunded(orderId);
         } else {
             throw new BizException("当前状态不可取消");
         }
         rollback(order);
+        wsPusher.unwatchOrder(orderId);
         Merchant m = merchantMapper.selectById(order.getMerchantId());
-        wsPusher.pushOrderStatus(userId, orderId, order.getOrderNo(), from, "CANCELLED".equals(getStatus(orderId)) ? "CANCELLED" : "REFUNDED");
+        wsPusher.pushOrderStatus(userId, orderId, order.getOrderNo(), from, "PENDING_PAYMENT".equals(from) ? "CANCELLED" : "REFUNDED");
         if (m != null) notificationService.notify(m.getUserId(), "ORDER_STATUS", "订单取消",
                 "订单 " + order.getOrderNo() + " 已被用户取消");
+    }
+
+    /**
+     * 平台/商家售后统一原子退款入口：
+     * - 严禁对未支付/已取消/已退款订单退款；
+     * - 通过状态机乐观条件更新防并发重复退款与重复加库存；
+     * - 同步标记支付单 REFUNDED、退优惠券、按需回补库存、清理 WS 观察者与推送通知。
+     */
+    @Transactional
+    public void refundOrder(Long orderId, String operator, String cancelBy, String reason, boolean allowDelivered) {
+        Orders order = ordersMapper.selectById(orderId);
+        if (order == null) throw new BizException("订单不存在");
+        String from = order.getStatus();
+        Set<String> allowed = allowDelivered
+                ? Set.of("PAID", "ACCEPTED", "WAITING_PICKUP", "DELIVERING", "DELIVERED")
+                : Set.of("PAID", "ACCEPTED", "WAITING_PICKUP", "DELIVERING");
+        if (!allowed.contains(from)) {
+            throw new BizException("当前订单状态（" + from + "）不可退款");
+        }
+        if (!transit(orderId, from, "REFUNDED", operator)) {
+            throw new BizException(ResultCode.ORDER_STATUS_CHANGED, "订单状态已变更，请刷新后重试");
+        }
+        markCancel(orderId, (reason == null || reason.isBlank()) ? "平台退款" : reason.trim(), cancelBy);
+        markPaymentRefunded(orderId);
+        if (!"DELIVERED".equals(from)) {
+            // 未送达前取消/退款回补库存与优惠券
+            rollback(order);
+        } else {
+            // 已送达售后退款不虚增菜品库存，仅退回优惠券（若存在）
+            couponService.revertCoupon(order.getUserCouponId());
+        }
+        wsPusher.unwatchOrder(orderId);
+        wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), from, "REFUNDED");
+        notificationService.notify(order.getUserId(), "ORDER_STATUS", "订单已退款",
+                "您的订单 " + order.getOrderNo() + " 已完成退款（实付 ¥" + order.getPayAmount() + "），将原路退回");
     }
 
     /** MQ 死信：超时未支付自动取消 */
@@ -709,11 +756,13 @@ public class OrderService {
                         .in("status", "ACCEPTED", "WAITING_PICKUP"));
         if (rows == 0) throw new BizException(ResultCode.GRAB_FAILED, "手慢了，订单已被其他骑手接取");
         Orders order = ordersMapper.selectById(orderId);
-        logStatus(orderId, order.getStatus(), "WAITING_PICKUP", "rider:" + riderId);
-        if (!"WAITING_PICKUP".equals(order.getStatus())) {
-            transit(orderId, order.getStatus(), "WAITING_PICKUP", "rider:" + riderId);
+        String prevStatus = order.getStatus();
+        if (!"WAITING_PICKUP".equals(prevStatus)) {
+            transit(orderId, prevStatus, "WAITING_PICKUP", "rider:" + riderId);
+        } else {
+            logStatus(orderId, prevStatus, "WAITING_PICKUP", "rider:" + riderId);
         }
-        wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), order.getStatus(), "WAITING_PICKUP");
+        wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), prevStatus, "WAITING_PICKUP");
         notificationService.notify(order.getUserId(), "ORDER_STATUS", "骑手已接单",
                 "订单 " + order.getOrderNo() + " 已有骑手接单");
     }
@@ -739,19 +788,21 @@ public class OrderService {
         upd.setId(orderId);
         upd.setDeliveredTime(LocalDateTime.now());
         ordersMapper.updateById(upd);
-        // 销量累计
-        Merchant m = merchantMapper.selectById(order.getMerchantId());
-        if (m != null) {
-            m.setMonthlySales(m.getMonthlySales() + 1);
-            merchantMapper.updateById(m);
-        }
+        // 销量原子累加（禁止全字段 updateById，避免覆盖并发下单刚扣减的 dish.stock）
+        merchantMapper.update(null,
+                new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Merchant>()
+                        .setSql("monthly_sales = IFNULL(monthly_sales, 0) + 1")
+                        .eq("id", order.getMerchantId()));
         for (OrderItem oi : orderItemMapper.selectList(new QueryWrapper<OrderItem>().eq("order_id", orderId))) {
-            Dish d = dishMapper.selectById(oi.getDishId());
-            if (d != null) {
-                d.setMonthlySales(d.getMonthlySales() + oi.getQuantity());
-                dishMapper.updateById(d);
+            int qty = oi.getQuantity() == null ? 0 : oi.getQuantity();
+            if (qty > 0) {
+                dishMapper.update(null,
+                        new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<Dish>()
+                                .setSql("monthly_sales = IFNULL(monthly_sales, 0) + " + qty)
+                                .eq("id", oi.getDishId()));
             }
         }
+        wsPusher.unwatchOrder(orderId);
         wsPusher.pushOrderStatus(order.getUserId(), orderId, order.getOrderNo(), "DELIVERING", "DELIVERED");
         notificationService.notify(order.getUserId(), "ORDER_STATUS", "订单已送达",
                 "订单 " + order.getOrderNo() + " 已送达，欢迎评价");

@@ -8,7 +8,9 @@ export interface SavedLocation {
   ts: number;
 }
 
-const LOCATION_KEY = 'waimai_location';
+import { storageKey } from './request';
+
+const LOCATION_KEY = storageKey('location');
 
 /** 读取缓存的位置；无缓存或格式非法返回 null */
 export function getSavedLocation(): SavedLocation | null {

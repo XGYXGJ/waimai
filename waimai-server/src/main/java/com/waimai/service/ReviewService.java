@@ -7,6 +7,7 @@ import com.waimai.common.util.SensitiveWordUtil;
 import com.waimai.dto.WebDTO;
 import com.waimai.entity.Orders;
 import com.waimai.entity.Review;
+import com.waimai.mapper.MerchantMapper;
 import com.waimai.mapper.OrdersMapper;
 import com.waimai.mapper.ReviewMapper;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +32,7 @@ public class ReviewService {
     private final OrdersMapper ordersMapper;
     private final AiService aiService;
     private final MerchantService merchantService;
+    private final MerchantMapper merchantMapper;
 
     public void submit(Long userId, Long orderId, WebDTO.ReviewReq req) {
         Orders o = ordersMapper.selectById(orderId);
@@ -39,18 +41,38 @@ public class ReviewService {
         Long existing = reviewMapper.selectCount(new QueryWrapper<Review>().eq("order_id", orderId));
         if (existing > 0) throw new BizException("该订单已评价");
 
+        int ratingVal = req.getRating() == null ? 5 : req.getRating();
+        if (ratingVal < 1 || ratingVal > 5) {
+            throw new BizException("评分需在 1 ~ 5 星之间");
+        }
         Review r = new Review();
         r.setOrderId(orderId);
         r.setUserId(userId);
         r.setMerchantId(o.getMerchantId());
-        r.setRating(req.getRating() == null ? 5 : req.getRating());
+        r.setRating(ratingVal);
         // UGC 入库前过 DFA 敏感词表（设计文档第 9 章）：违规词替换为 * 后再落库
         r.setContent(SensitiveWordUtil.filter(req.getContent()));
         r.setImages(req.getImages());
         reviewMapper.insert(r);
+        refreshMerchantRating(o.getMerchantId());
 
         // 异步情感分析
         aiService.analyzeSentimentAsync(r.getId());
+    }
+
+    /** 评价落库后同步重算商家平均评分并写回 merchant.rating */
+    private void refreshMerchantRating(Long merchantId) {
+        if (merchantId == null) return;
+        List<Review> all = reviewMapper.selectList(new QueryWrapper<Review>().eq("merchant_id", merchantId));
+        if (all.isEmpty()) return;
+        double avg = all.stream().filter(rv -> rv.getRating() != null)
+                .mapToInt(Review::getRating).average().orElse(5.0);
+        java.math.BigDecimal rounded = java.math.BigDecimal.valueOf(avg)
+                .setScale(1, java.math.RoundingMode.HALF_UP);
+        com.waimai.entity.Merchant upd = new com.waimai.entity.Merchant();
+        upd.setId(merchantId);
+        upd.setRating(rounded);
+        merchantMapper.updateById(upd);
     }
 
     /** 商家详情页评价：返回汇总评分 + 评价列表 */
@@ -82,7 +104,7 @@ public class ReviewService {
         Long merchantId = merchantService.merchantOfUser(merchantUserId).getId();
         Review r = reviewMapper.selectById(reviewId);
         if (r == null || !r.getMerchantId().equals(merchantId)) throw new BizException("评价不存在");
-        r.setReply(reply);
+        r.setReply(SensitiveWordUtil.filter(reply));
         reviewMapper.updateById(r);
     }
 

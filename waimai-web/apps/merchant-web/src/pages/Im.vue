@@ -187,10 +187,10 @@
                           style="width: 64px; height: 64px; margin-right: 6px; border-radius: 6px" fit="cover" />
                       </div>
                       <div class="tc-reply" v-if="m.payload?.merchantReply">处理意见：{{ m.payload.merchantReply }}</div>
-                      <div class="tc-actions" v-if="m.payload?.status === 'PENDING'">
+                      <div class="tc-actions" v-if="m.payload?.status === 'PENDING' || m.payload?.status === 'PROCESSING'">
                         <el-button size="small" type="success" @click="openHandle(m.payload, 'APPROVED')">同意</el-button>
                         <el-button size="small" type="danger" @click="openHandle(m.payload, 'REJECTED')">驳回</el-button>
-                        <el-button size="small" @click="openHandle(m.payload, 'PROCESSING')">标记处理中</el-button>
+                        <el-button v-if="m.payload?.status === 'PENDING'" size="small" @click="openHandle(m.payload, 'PROCESSING')">标记处理中</el-button>
                       </div>
                     </div>
 
@@ -289,10 +289,18 @@
           <el-table-column prop="createdAt" label="申请时间" width="140" />
           <el-table-column label="操作" width="200" fixed="right">
             <template #default="{ row }">
-              <el-button size="small" type="success" :disabled="row.status === 'APPROVED'"
-                @click="openHandle(row, 'APPROVED')">同意</el-button>
-              <el-button size="small" type="danger" :disabled="row.status === 'REJECTED'"
-                @click="openHandle(row, 'REJECTED')">驳回</el-button>
+              <el-button
+                size="small"
+                type="success"
+                :disabled="['APPROVED', 'REJECTED', 'CLOSED'].includes(row.status)"
+                @click="openHandle(row, 'APPROVED')"
+              >同意</el-button>
+              <el-button
+                size="small"
+                type="danger"
+                :disabled="['APPROVED', 'REJECTED', 'CLOSED'].includes(row.status)"
+                @click="openHandle(row, 'REJECTED')"
+              >驳回</el-button>
               <el-button size="small" link @click="gotoSession(row)">查看会话</el-button>
             </template>
           </el-table-column>
@@ -453,7 +461,8 @@ async function markAllRead() {
 
 async function loadMessages(initial = false) {
   if (!currentId.value) return;
-  if (msgInFlight) return;
+  // 切换会话(initial=true)必须抢占执行，不能被上一会话的后台轮询锁吞掉
+  if (!initial && msgInFlight) return;
   const requestedId = currentId.value;
   const token = ++loadToken;
   msgInFlight = true;

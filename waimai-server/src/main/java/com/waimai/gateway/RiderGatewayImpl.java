@@ -1,10 +1,13 @@
 package com.waimai.gateway;
 
 import com.waimai.ai.tool.gateway.RiderGateway;
+import com.waimai.common.exception.BizException;
 import com.waimai.entity.Merchant;
 import com.waimai.entity.Orders;
+import com.waimai.entity.Rider;
 import com.waimai.mapper.MerchantMapper;
 import com.waimai.mapper.OrdersMapper;
+import com.waimai.mapper.RiderMapper;
 import com.waimai.service.NotificationService;
 import com.waimai.service.OrderService;
 import com.waimai.service.RiderService;
@@ -29,6 +32,7 @@ public class RiderGatewayImpl implements RiderGateway {
     private final TrackService trackService;
     private final RiderService riderService;
     private final MerchantMapper merchantMapper;
+    private final RiderMapper riderMapper;
     private final NotificationService notificationService;
 
     @Override
@@ -66,12 +70,22 @@ public class RiderGatewayImpl implements RiderGateway {
     @Override
     public Map<String, Object> urge(Long userId, Long orderId) {
         Orders order = orderService.requireOwned(orderId, userId);
+        if (!java.util.Set.of("PAID", "ACCEPTED", "WAITING_PICKUP", "DELIVERING").contains(order.getStatus())) {
+            throw new BizException("当前订单状态（" + order.getStatus() + "）暂不支持催单");
+        }
         Merchant merchant = merchantMapper.selectById(order.getMerchantId());
         if (merchant == null) {
-            throw new com.waimai.common.exception.BizException("商家不存在");
+            throw new BizException("商家不存在");
         }
         notificationService.notify(merchant.getUserId(), "URGE",
                 "用户催单提醒", "订单 " + order.getOrderNo() + " 的用户发起催单，请尽快出餐");
+        if (order.getRiderId() != null) {
+            Rider rider = riderMapper.selectById(order.getRiderId());
+            if (rider != null && rider.getUserId() != null) {
+                notificationService.notify(rider.getUserId(), "URGE",
+                        "顾客催单提醒", "您配送的订单 " + order.getOrderNo() + " 顾客正在催单，请注意时效");
+            }
+        }
         log.info("[AI工具] 催单 userId={}, orderId={}", userId, orderId);
         return Map.of("orderId", orderId, "orderNo", order.getOrderNo(), "urged", true);
     }

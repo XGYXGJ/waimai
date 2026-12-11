@@ -61,9 +61,10 @@ public class PaymentService {
 
     /**
      * 网关异步回调（模拟）：验签 → 迁移订单状态 → 支付单置 SUCCESS → 商户通知。
-     * 事务内完成，回调重试天然幂等（第二次进入时支付单已 SUCCESS 直接返回）。
+     * 事务内完成，回调重试天然幂等；对 BizException 显式 noRollbackFor，确保订单已超时取消时
+     * 将支付单置为 CLOSED 的更新能真正落库，不被业务异常回滚。
      */
-    @Transactional
+    @Transactional(noRollbackFor = BizException.class)
     public void handleNotify(String tradeNo) {
         Payment p = paymentMapper.selectOne(new QueryWrapper<Payment>().eq("trade_no", tradeNo));
         if (p == null) {

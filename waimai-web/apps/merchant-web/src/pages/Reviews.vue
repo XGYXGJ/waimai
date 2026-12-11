@@ -36,14 +36,20 @@ function sentimentText(s: string) {
 }
 
 async function reply(row: any) {
-  const { value } = await ElMessageBox.prompt('请输入回复内容', '回复评价');
+  let value = '';
+  try {
+    const res = await ElMessageBox.prompt('请输入回复内容', '回复评价');
+    value = (res.value || '').trim();
+  } catch {
+    return;
+  }
   if (value) {
     try {
       await apiReplyReview(row.id, value);
       ElMessage.success('回复成功');
       load();
     } catch (e: any) {
-      ElMessage.error(e.message);
+      ElMessage.error(e?.message || '回复失败');
     }
   }
 }

@@ -13,12 +13,15 @@ spring:
       host: redis
       port: 6379
   rabbitmq:
-    host: rabbitmq
-    port: 5672
-    username: guest
-    password: guest
+    host: ${RABBITMQ_HOST:rabbitmq}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
 
 waimai:
+  jwt:
+    # 生产环境强制通过环境变量提供独立签名密钥，拒绝回落到默认开发密钥
+    secret: ${WAIMAI_JWT_SECRET}
   ai:
     ollama-base-url: ${OLLAMA_BASE_URL:http://host.docker.internal:11434}
   deps:

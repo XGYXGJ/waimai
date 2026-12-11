@@ -32,52 +32,85 @@
 import { ref, onMounted, onUnmounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { WsClient, loadAmap } from '@waimai/shared';
+import { apiOrderDetail } from '@/api';
 
 const route = useRoute();
-const orderId = Number(route.params.orderId);
+// 路由定义为 /orders/:id/track，同时兼容 orderId 参数名
+const orderId = Number(route.params.id || route.params.orderId);
 const riderName = ref('');
 const statusText = ref('骑手正在赶来');
 const ws = new WsClient();
 let map: any = null;
 let riderMarker: any = null;
 let trackLine: any = null;
+let unmounted = false;
+let initialCenter: [number, number] = [113.32, 23.096];
 
-function initMap() {
-  if (!(window as any).AMap) return;
-  map = new (window as any).AMap.Map('map', { zoom: 15 });
+function initMap(center: [number, number]) {
+  if (unmounted || !(window as any).AMap) return;
+  map = new (window as any).AMap.Map('map', { zoom: 15, center });
   (window as any).AMap.plugin('AMap.Scale', () => {
-    map.addControl(new (window as any).AMap.Scale());
+    if (!unmounted && map) map.addControl(new (window as any).AMap.Scale());
   });
-  riderMarker = new (window as any).AMap.Marker({ position: [116.39, 39.91] });
+  riderMarker = new (window as any).AMap.Marker({ position: center });
   map.add(riderMarker);
   // 高德地图是 canvas 渲染，参数直接进绘图管线，不接受 CSS 变量，必须用真实色值
-  // （此处与 style.css 的 --wm-primary 保持一致，改主色时需同步）
-  trackLine = new (window as any).AMap.Polyline({ path: [], strokeColor: '#ff6034', strokeWeight: 4 });
+  trackLine = new (window as any).AMap.Polyline({ path: [center], strokeColor: '#ff6034', strokeWeight: 4 });
   map.add(trackLine);
 }
 
 onMounted(async () => {
-  // 订阅骑手位置
+  // 先加载订单详情拿骑手名与商家/顾客初始坐标
+  try {
+    if (Number.isFinite(orderId) && orderId > 0) {
+      const detail: any = await apiOrderDetail(orderId);
+      if (unmounted) return;
+      const r = detail?.rider;
+      riderName.value = typeof r === 'string' ? r : r?.realName || '';
+      if (detail?.status === 'DELIVERED') statusText.value = '订单已送达';
+      const lng = Number(detail?.rider?.lng ?? detail?.merchant?.lng ?? detail?.address?.lng);
+      const lat = Number(detail?.rider?.lat ?? detail?.merchant?.lat ?? detail?.address?.lat);
+      if (Number.isFinite(lng) && Number.isFinite(lat) && lng !== 0 && lat !== 0) {
+        initialCenter = [lng, lat];
+      }
+    }
+  } catch {
+    /* 忽略详情拉取失败，仍可订阅实时轨迹 */
+  }
+  if (unmounted) return;
+
+  // 订阅骑手位置（WsClient 会在 onopen 后自动重放订阅，不再因 CONNECTING 丢包）
   ws.connect();
   ws.subscribeOrder(orderId);
   ws.on('RIDER_LOCATION', (msg) => {
-    const { lng, lat } = msg;
+    const lng = Number(msg.lng);
+    const lat = Number(msg.lat);
+    if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
     if (riderMarker) riderMarker.setPosition([lng, lat]);
+    if (map) map.setCenter([lng, lat]);
     if (trackLine) trackLine.setPath([...trackLine.getPath(), [lng, lat]]);
   });
   ws.on('ORDER_STATUS', (msg) => {
-    if (msg.to === 'DELIVERED') statusText.value = '已送达';
+    if (msg.to === 'DELIVERED' || msg.status === 'DELIVERED') statusText.value = '已送达';
   });
 
   // 加载地图
   const ok = await loadAmap(['AMap.Scale']);
-  initMap();
+  if (unmounted) return;
+  initMap(initialCenter);
   if (!ok) statusText.value = '地图未配置（管理端填写 map.js_key 后可见地图）';
 });
 
 onUnmounted(() => {
+  unmounted = true;
   ws.unsubscribeOrder(orderId);
   ws.close();
+  if (map) {
+    try {
+      map.destroy();
+    } catch {}
+    map = null;
+  }
 });
 </script>
 

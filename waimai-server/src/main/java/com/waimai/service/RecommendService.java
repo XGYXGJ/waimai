@@ -256,11 +256,23 @@ public class RecommendService {
     // 精排（加入 CTR 加权）
     // ----------------------------------------------------------------
 
+    private double readWeight(String primaryKey, String legacyKey, double def) {
+        String v = sysConfigService.get(primaryKey);
+        if (v == null || v.isBlank()) v = sysConfigService.get(legacyKey);
+        if (v == null || v.isBlank()) return def;
+        try {
+            return Double.parseDouble(v.trim());
+        } catch (Exception e) {
+            return def;
+        }
+    }
+
     private List<ScoredDish> rank(List<ScoredDish> candidates, Long userId) {
-        double wRec     = sysConfigService.getDouble("recommend.weight.rec",     0.4);
-        double wQuality = sysConfigService.getDouble("recommend.weight.quality", 0.3);
-        double wCtr     = sysConfigService.getDouble("recommend.weight.ctr",     0.2);
-        double wBid     = sysConfigService.getDouble("recommend.weight.bid",     0.1);
+        // 兼容管理端初始化的 rec.weight_* 与 recommend.weight.* 两套键名，修改后即时生效
+        double wRec     = readWeight("rec.weight_rec",     "recommend.weight.rec",     0.4);
+        double wQuality = readWeight("rec.weight_quality", "recommend.weight.quality", 0.3);
+        double wCtr     = readWeight("rec.weight_ctr",     "recommend.weight.ctr",     0.2);
+        double wBid     = readWeight("rec.weight_bid",     "recommend.weight.bid",     0.1);
 
         double maxSales = candidates.stream()
                 .mapToDouble(s -> s.dish.getMonthlySales() == null ? 0 : s.dish.getMonthlySales())

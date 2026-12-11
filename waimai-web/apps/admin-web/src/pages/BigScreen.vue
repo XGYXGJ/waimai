@@ -119,12 +119,18 @@ async function refreshAll() {
       apiRecommendFunnel().catch(() => ({})),
     ]);
 
+    const inc = dash?.income || {};
+    const totalGmv = dash?.gmv?.total ?? inc?.total?.gmv ?? 0;
+    const onlineRiders = dash?.riderOnline ?? dash?.onlineRiders ?? 0;
+    const idleRiders = dash?.riderIdle ?? dash?.idleRiders ?? 0;
+    const busyRiders = dash?.riderBusy ?? dash?.deliveringRiders ?? 0;
+
     kpis.value = [
       { label: '累计订单量', value: String(dash?.orderCount ?? 0), sub: '全平台履约订单', color: '#38bdf8' },
-      { label: '今日 GMV', value: `¥${money(dash?.gmv?.today)}`, sub: `累计 ¥${money(dash?.gmv?.total)}`, color: '#34d399' },
+      { label: '今日 GMV', value: `¥${money(dash?.gmv?.today)}`, sub: `累计 ¥${money(totalGmv)}`, color: '#34d399' },
       {
         label: '在线骑手（空闲/配送中）',
-        value: `${dash?.onlineRiders ?? 0}（${dash?.idleRiders ?? 0}/${dash?.deliveringRiders ?? 0}）`,
+        value: `${onlineRiders}（${idleRiders}/${busyRiders}）`,
         sub: '实时运力监控',
         color: '#fbbf24',
       },
@@ -132,11 +138,25 @@ async function refreshAll() {
       { label: '注册用户总数', value: String(dash?.userCount ?? 0), sub: '累计注册用户', color: '#fb7185' },
     ];
 
-    const inc = dash?.income || {};
     incomeItems.value = [
-      { label: '平台抽成收入', today: inc?.today?.platform, month: inc?.month?.platform, total: inc?.total?.platform },
-      { label: '商家实得收入', today: inc?.today?.merchant, month: inc?.month?.merchant, total: inc?.total?.merchant },
-      { label: '骑手配送收入', today: inc?.today?.rider, month: inc?.month?.rider, total: inc?.total?.rider },
+      {
+        label: '平台抽成收入',
+        today: inc?.today?.platformIncome ?? inc?.today?.platform,
+        month: inc?.month?.platformIncome ?? inc?.month?.platform,
+        total: inc?.total?.platformIncome ?? inc?.total?.platform,
+      },
+      {
+        label: '商家实得收入',
+        today: inc?.today?.merchantIncome ?? inc?.today?.merchant,
+        month: inc?.month?.merchantIncome ?? inc?.month?.merchant,
+        total: inc?.total?.merchantIncome ?? inc?.total?.merchant,
+      },
+      {
+        label: '骑手配送收入',
+        today: inc?.today?.riderIncome ?? inc?.today?.rider,
+        month: inc?.month?.riderIncome ?? inc?.month?.rider,
+        total: inc?.total?.riderIncome ?? inc?.total?.rider,
+      },
     ];
 
     await nextTick();
@@ -157,7 +177,7 @@ function renderTrend(trend: any[]) {
     grid: { top: 24, right: 20, bottom: 28, left: 44 },
     xAxis: {
       type: 'category',
-      data: trend.map((t: any) => String(t.day || '').slice(5)),
+      data: trend.map((t: any) => String(t.date || t.day || '').slice(5)),
       axisLabel: { color: '#94a3b8' },
       axisLine: { lineStyle: { color: '#334155' } },
     },
@@ -171,7 +191,7 @@ function renderTrend(trend: any[]) {
         name: '订单量',
         type: 'line',
         smooth: true,
-        data: trend.map((t: any) => Number(t.cnt || 0)),
+        data: trend.map((t: any) => Number(t.count ?? t.cnt ?? 0)),
         lineStyle: { color: '#38bdf8', width: 3 },
         itemStyle: { color: '#38bdf8' },
         areaStyle: {

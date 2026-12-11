@@ -159,11 +159,11 @@
       </span>
     </section>
 
-    <!-- 购物车栏 -->
+    <!-- 购物车栏（点击左侧可展开店内已选明细，随时增减多规格商品） -->
     <div class="cart-bar" v-if="totalQty > 0">
-      <div class="cart-info">
+      <div class="cart-info" style="cursor:pointer;" @click="cartSheetVisible = true">
         <span class="cart-total">¥{{ totalAmount.toFixed(2) }}</span>
-        <span class="cart-count">{{ totalQty }} 件</span>
+        <span class="cart-count">{{ totalQty }} 件 ▴</span>
         <span class="cart-gap" v-if="gapToMin > 0">还差 ¥{{ gapToMin.toFixed(2) }} 起送</span>
       </div>
       <van-button
@@ -173,6 +173,35 @@
         @click="goCart"
       >{{ gapToMin > 0 ? '未达起送价' : '去结算' }}</van-button>
     </div>
+
+    <!-- 店内购物车明细弹层（支持删减多规格条目） -->
+    <van-popup v-model:show="cartSheetVisible" position="bottom" round :style="{ padding: '16px 16px 24px', maxHeight: '60vh' }">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <strong style="font-size:15px;">已选商品（{{ totalQty }} 件）</strong>
+        <van-button size="mini" plain type="danger" round @click="clearShopCart">清空本店</van-button>
+      </div>
+      <div style="max-height:42vh;overflow-y:auto;">
+        <div
+          v-for="(it, idx) in cartRecords"
+          :key="`${it.dishId}-${it.specText || ''}-${idx}`"
+          style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:0.5px solid #eee;"
+        >
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:14px;font-weight:500;">{{ it.dishName }}</div>
+            <div v-if="it.specText" style="font-size:12px;color:#ff6034;margin-top:2px;">{{ it.specText }}</div>
+            <div style="font-size:13px;font-weight:600;color:#333;margin-top:2px;">¥{{ Number(it.price || 0).toFixed(2) }}</div>
+          </div>
+          <van-stepper
+            theme="round"
+            button-size="22"
+            :model-value="Number(it.quantity || 0)"
+            :min="0"
+            :max="MAX_QTY"
+            @change="(v: any) => changeCartRecordQty(it, Number(v))"
+          />
+        </div>
+      </div>
+    </van-popup>
 
     <!-- 菜品多规格选择弹窗 -->
     <van-popup v-model:show="specPopupVisible" position="bottom" round :style="{ padding: '18px 16px 24px' }">
@@ -301,7 +330,7 @@ function thumbStyle(img?: string, seed = 0) {
 }
 
 function couponTagText(c: any) {
-  if (c.type === 'DISCOUNT' && c.discountRate) {
+  if ((Number(c.type) === 2 || c.type === 'DISCOUNT') && c.discountRate) {
     return `${(Number(c.discountRate) * 10).toFixed(1)}折券`;
   }
   if (c.discountAmount) {
@@ -386,7 +415,7 @@ async function confirmAddSpec() {
   specAdding.value = true;
   try {
     await apiCartAdd(specDish.value.id, 1, specText);
-    setQty(specDish.value.id, cartQty(specDish.value.id) + 1);
+    await loadCart();
     trackTrafficEvent({ merchantId, eventType: 'CART_ADD', source: entrySource, dishId: specDish.value.id });
     specPopupVisible.value = false;
     showToast(`已加入：${specDish.value.name}（${specText}）`);
@@ -409,6 +438,8 @@ function jumpCategory(catId: number) {
  * 底部购物车栏（v-if="totalQty > 0"）就凭空消失了。
  */
 const cartMap = ref<Record<number, number>>({});
+const cartRecords = ref<any[]>([]);
+const cartSheetVisible = ref(false);
 /** 防抖：同一次操作未完成前不允许再改，避免连点产生竞态 */
 const pending = ref<Record<number, boolean>>({});
 
@@ -436,9 +467,13 @@ function maxQty(d: Dish) {
 }
 
 const totalQty = computed(() => Object.values(cartMap.value).reduce((a, b) => a + b, 0));
-const totalAmount = computed(() =>
-  dishes.value.reduce((sum, d) => sum + cartQty(d.id) * Number(d.price), 0)
-);
+// 优先按后端购物车明细（含多规格加价）计算总价，避免规格加价未计入导致起送差额偏高
+const totalAmount = computed(() => {
+  if (cartRecords.value.length) {
+    return cartRecords.value.reduce((sum, r) => sum + Number(r.price || 0) * Number(r.quantity || 0), 0);
+  }
+  return dishes.value.reduce((sum, d) => sum + cartQty(d.id) * Number(d.price), 0);
+});
 const minOrderAmount = computed(() => Number(merchant.value.minOrderAmount || 0));
 const gapToMin = computed(() => Math.max(0, minOrderAmount.value - totalAmount.value));
 
@@ -464,6 +499,7 @@ async function changeQty(d: Dish, v: number) {
   setQty(d.id, qty); // 乐观更新，点下去立刻有反馈
   try {
     await apiCartUpdate(d.id, qty);
+    await loadCart();
     if (qty > old) {
       trackTrafficEvent({ merchantId, eventType: 'CART_ADD', source: entrySource, dishId: d.id });
     }
@@ -485,24 +521,48 @@ function goCart() {
   router.push({ path: '/cart', query: { merchantId: String(merchantId) } });
 }
 
-/** 把当前店铺的购物车同步进页面（各店购物车完全独立，互不干扰） */
+async function changeCartRecordQty(it: any, v: number) {
+  try {
+    await apiCartUpdate(Number(it.dishId), Math.max(0, Number(v) || 0), it.specText || undefined);
+    await loadCart();
+    if (totalQty.value <= 0) cartSheetVisible.value = false;
+  } catch (e: any) {
+    showToast(e?.message || '操作失败');
+  }
+}
+
+async function clearShopCart() {
+  for (const it of [...cartRecords.value]) {
+    try {
+      await apiCartUpdate(Number(it.dishId), 0, it.specText || undefined);
+    } catch { /* ignore */ }
+  }
+  cartSheetVisible.value = false;
+  await loadCart();
+}
+
+/** 把当前店铺的购物车同步进页面（各店购物车完全独立，同菜多规格按菜品累加展示数量） */
 async function loadCart() {
   const cart: any = await apiCartList(merchantId);
   const records: any[] = cart?.records || [];
   if (!records.length) {
     cartMap.value = {};
+    cartRecords.value = [];
     return;
   }
   const next: Record<number, number> = {};
+  const validRecords: any[] = [];
   for (const r of records) {
     const dishId = Number(r.dishId);
     if (!dishes.value.some((d) => d.id === dishId)) {
-      apiCartUpdate(dishId, 0).catch(() => {}); // 菜品已下架，顺手清出购物车
+      apiCartUpdate(dishId, 0, r.specText || undefined).catch(() => {}); // 菜品已下架，带 specText 清出购物车
       continue;
     }
-    next[dishId] = Number(r.quantity);
+    next[dishId] = (next[dishId] || 0) + Number(r.quantity || 0);
+    validRecords.push(r);
   }
   cartMap.value = next;
+  cartRecords.value = validRecords;
 }
 
 async function load() {
