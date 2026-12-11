@@ -1038,14 +1038,14 @@ public class OrderService {
             }
         }
 
-        // 一次性把订单商品捞出来，顺便统计「共几件 / 首件是什么」，避免逐单查
+        // 一次性把订单商品捞出来（按 orderId 分组），既统计件数，也让商户接单页/用户列表看到完整菜品与规格
         Set<Long> orderIds = new HashSet<>();
         for (Orders o : rows) orderIds.add(o.getId());
-        Map<Long, OrderItem> firstItem = new HashMap<>();
+        Map<Long, List<OrderItem>> itemsByOrder = new HashMap<>();
         Map<Long, Integer> itemCount = new HashMap<>();
         for (OrderItem oi : orderItemMapper.selectList(
                 new QueryWrapper<OrderItem>().in("order_id", orderIds).orderByAsc("id"))) {
-            firstItem.putIfAbsent(oi.getOrderId(), oi);
+            itemsByOrder.computeIfAbsent(oi.getOrderId(), k -> new ArrayList<>()).add(oi);
             itemCount.merge(oi.getOrderId(), 1, Integer::sum);
         }
 
@@ -1070,8 +1070,7 @@ public class OrderService {
                 vo.put("address", addr);
                 vo.put("addressText", addr.get("detail") == null ? "" : String.valueOf(addr.get("detail")));
             }
-            vo.put("items", firstItem.get(o.getId()) == null
-                    ? List.of() : List.of(firstItem.get(o.getId())));
+            vo.put("items", itemsByOrder.getOrDefault(o.getId(), List.of()));
             records.add(vo);
         }
         return Map.of("records", records, "total", p.getTotal(), "pages", p.getPages());

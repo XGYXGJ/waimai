@@ -20,7 +20,7 @@
             <span class="coupon-unit">¥</span>{{ c.discountAmount }}
           </div>
           <div class="coupon-amount" v-else>
-            {{ (c.discountRate || 0) * 10 }}<span class="coupon-unit">折</span>
+            {{ (Number(c.discountRate || 0) * 10).toFixed(1) }}<span class="coupon-unit">折</span>
           </div>
           <div class="coupon-label" v-if="c.thresholdAmount">满{{ c.thresholdAmount }}可用</div>
           <div class="coupon-label" v-else>无门槛</div>

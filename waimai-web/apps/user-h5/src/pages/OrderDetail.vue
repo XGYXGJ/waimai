@@ -47,7 +47,7 @@
     <section class="card" v-if="orderItems.length">
       <h2 class="card-title">
         <van-icon name="bag-o" size="16" class="title-icon" />
-        {{ order.shopName || '商品清单' }}
+        {{ order.merchantName || order.merchant?.shopName || '商品清单' }}
       </h2>
       <div class="dish-list">
         <div class="dish-row" v-for="(it, idx) in orderItems" :key="`${it.dishId}-${it.specText || ''}-${idx}`">

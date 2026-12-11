@@ -63,8 +63,7 @@ public class ImService {
     private final UserMapper userMapper;
     private final NotificationService notificationService;
     private final WsPusher wsPusher;
-    @org.springframework.context.annotation.Lazy
-    private final OrderService orderService;
+    private final org.springframework.beans.factory.ObjectProvider<OrderService> orderServiceProvider;
 
     private final ObjectMapper om = new ObjectMapper();
 
@@ -485,7 +484,7 @@ public class ImService {
         if ("APPROVED".equals(action) && "REFUND".equals(t.getType()) && t.getOrderId() != null) {
             Orders ord = ordersMapper.selectById(t.getOrderId());
             if (ord != null && !Set.of("REFUNDED", "CANCELLED", "PENDING_PAYMENT").contains(ord.getStatus())) {
-                orderService.refundOrder(t.getOrderId(), "merchant:" + userId, "MERCHANT",
+                orderServiceProvider.getObject().refundOrder(t.getOrderId(), "merchant:" + userId, "MERCHANT",
                         "售后退款工单通过：" + reply, true);
             }
         }

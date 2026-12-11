@@ -142,7 +142,7 @@
                     <div class="msg-meta">
                       <span
                         class="role-chip"
-                        :class="m.senderRole.toLowerCase()"
+                        :class="(m.senderRole || '').toLowerCase()"
                       >
                         {{
                           m.senderRole === 'MERCHANT'

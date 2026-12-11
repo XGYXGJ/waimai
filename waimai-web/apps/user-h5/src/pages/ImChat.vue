@@ -43,7 +43,7 @@
         <!-- 常规消息列（含发送方身份标签 + 消息主体 + 时间） -->
         <div v-else class="msg-col">
           <div v-if="m.senderRole !== 'USER'" class="who">
-            <span class="who-badge" :class="m.senderRole.toLowerCase()">{{ roleLabel(m.senderRole) }}</span>
+            <span class="who-badge" :class="(m.senderRole || '').toLowerCase()">{{ roleLabel(m.senderRole) }}</span>
             <span class="msg-time" v-if="m.createdAt">{{ m.createdAt }}</span>
           </div>
 

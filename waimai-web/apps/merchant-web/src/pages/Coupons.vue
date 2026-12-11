@@ -9,7 +9,7 @@
         <el-table-column prop="name" label="名称" />
         <el-table-column label="优惠" width="120">
           <template #default="{ row }">
-            {{ row.discountAmount ? `减¥${row.discountAmount}` : `${(row.discountRate || 0) * 10}折` }}
+            {{ row.discountAmount ? `减¥${row.discountAmount}` : `${(Number(row.discountRate || 0) * 10).toFixed(1)}折` }}
           </template>
         </el-table-column>
         <el-table-column prop="thresholdAmount" label="门槛" width="100">

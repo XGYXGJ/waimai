@@ -42,7 +42,7 @@
         </div>
 
         <template v-else>
-          <div class="avatar" :class="m.senderRole.toLowerCase()">{{ avatarChar(m) }}</div>
+          <div class="avatar" :class="(m.senderRole || '').toLowerCase()">{{ avatarChar(m) }}</div>
           <div class="bubble-wrap">
             <div class="who">{{ m.senderRole === 'RIDER' ? '我' : roleLabel(m.senderRole) }}</div>
             <div class="bubble" :class="{ 'bubble--card': m.msgType === 'ORDER' || m.msgType === 'TICKET' }">
