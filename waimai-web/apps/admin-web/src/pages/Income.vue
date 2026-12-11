@@ -56,7 +56,7 @@
     <el-card style="margin-top: 16px">
       <template #header>
         <div class="hd">
-          <span>商家收入明细（按 GMV 倒序）</span>
+          <span>商家累计收入明细（按累计 GMV 倒序，不受上方周期切换影响）</span>
           <el-button size="small" type="success" plain :loading="exporting" @click="onExportCsv">导出结算表 CSV</el-button>
         </div>
       </template>
@@ -139,7 +139,9 @@ function pct(v: any) {
 async function render() {
   try {
     overview.value = (await apiIncomeOverview()) || {};
-  } catch {}
+  } catch (e: any) {
+    ElMessage.error(e?.message || '收入概览加载失败');
+  }
 }
 
 async function loadRows() {
@@ -148,7 +150,8 @@ async function loadRows() {
     const data: any = await apiIncomeMerchants(page.value, size.value);
     rows.value = data.records || [];
     total.value = Number(data.total || 0);
-  } catch {
+  } catch (e: any) {
+    ElMessage.error(e?.message || '商家结算明细加载失败');
     rows.value = [];
     total.value = 0;
   } finally {

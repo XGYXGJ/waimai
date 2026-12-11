@@ -13,13 +13,21 @@
           <!-- 后端 detail() 返回的是 rider 实体（OrderService:562），不是 riderName。
                原来读 order.riderName 恒为 undefined，这行永远不显示 -->
           <div class="status-sub" v-if="order.status === 'DELIVERING' && riderName">
-            骑手 {{ riderName }} 正在配送
+            骑手 {{ riderName }} 正在配送中，请保持电话畅通
           </div>
-          <div class="status-sub" v-else>订单信息已同步，可下拉进入订单列表查看</div>
+          <div class="status-sub" v-else>{{ statusSubText }}</div>
         </div>
       </div>
 
-      <ol class="timeline">
+      <!-- 取消/退款原因横幅（终态取消单不再展示误导性的正向 5 步时间线） -->
+      <div
+        v-if="order.status === 'CANCELLED' || order.status === 'REFUNDED'"
+        style="margin-top:12px;padding:10px 12px;border-radius:10px;background:#fff5f5;color:#d93025;font-size:13px;"
+      >
+        {{ order.cancelReason || (order.status === 'REFUNDED' ? '订单已原路退款，请留意支付账户到账通知' : '订单已取消') }}
+      </div>
+
+      <ol class="timeline" v-else>
         <li class="step" :class="{ 'step--done': tlStep >= 1, 'step--now': tlStep === 1 }">
           <span class="step-dot" aria-hidden="true"></span>
           <span class="step-label">已下单</span>
@@ -43,11 +51,14 @@
       </ol>
     </section>
 
-    <!-- 商品清单（含多规格标签） -->
+    <!-- 商品清单（含多规格标签，点击店名可进店） -->
     <section class="card" v-if="orderItems.length">
-      <h2 class="card-title">
-        <van-icon name="bag-o" size="16" class="title-icon" />
-        {{ order.merchantName || order.merchant?.shopName || '商品清单' }}
+      <h2 class="card-title" style="cursor:pointer;justify-content:space-between;" @click="goShop">
+        <span style="display:inline-flex;align-items:center;gap:6px;">
+          <van-icon name="bag-o" size="16" class="title-icon" />
+          {{ order.merchantName || order.merchant?.shopName || '商品清单' }}
+        </span>
+        <van-icon name="arrow" size="14" style="color:var(--wm-text-4);" />
       </h2>
       <div class="dish-list">
         <div class="dish-row" v-for="(it, idx) in orderItems" :key="`${it.dishId}-${it.specText || ''}-${idx}`">
@@ -68,8 +79,11 @@
         订单信息
       </h2>
       <van-cell-group>
-        <van-cell title="订单号" :value="order.orderNo" />
+        <van-cell title="订单号" :value="order.orderNo" is-link @click="copyOrderNo" />
+        <van-cell title="下单时间" :value="formatDateTime(order.createdAt)" v-if="order.createdAt" />
         <van-cell title="配送地址" :value="addressText" />
+        <van-cell title="商家电话" v-if="order.merchant?.phone" :value="order.merchant.phone" is-link @click="callPhone(order.merchant.phone)" />
+        <van-cell title="骑手电话" v-if="order.rider?.phone" :value="`${riderName || '骑手'} ${order.rider.phone}`" is-link @click="callPhone(order.rider.phone)" />
         <van-cell title="备注" :value="order.remark || '无'" />
       </van-cell-group>
     </section>
@@ -104,8 +118,11 @@
     <section class="actions" v-if="order.status === 'DELIVERING' || order.status === 'WAITING_PICKUP'">
       <van-button round block type="primary" color="var(--wm-primary)" class="act-btn" @click="track">追踪骑手</van-button>
     </section>
-    <section class="actions" v-if="order.status === 'DELIVERED'">
+    <section class="actions" v-if="order.status === 'DELIVERED' && !order.reviewed">
       <van-button round block type="primary" color="var(--wm-primary)" class="act-btn" @click="goReview">去评价</van-button>
+    </section>
+    <section class="actions" v-else-if="order.status === 'DELIVERED' && order.reviewed">
+      <van-button round block plain disabled class="act-btn">已完成评价</van-button>
     </section>
     <section class="actions">
       <van-button round block plain class="act-btn act-btn--contact" :loading="opening" @click="contactMerchant">
@@ -120,6 +137,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showToast, showConfirmDialog } from 'vant';
+import { formatDateTime } from '@waimai/shared';
 import { apiOrderDetail, apiOrderCancel, apiImOpen } from '@/api';
 
 const route = useRoute();
@@ -194,6 +212,38 @@ function money(v: any) {
 }
 
 const orderItems = computed(() => (Array.isArray(order.value?.items) ? order.value.items : []));
+
+const statusSubText = computed(() => {
+  const map: Record<string, string> = {
+    PENDING_PAYMENT: '请在倒计时结束前完成支付，超时将自动取消',
+    PAID: '已支付成功，等待商家接单（30 分钟未接单将自动退款）',
+    ACCEPTED: '商家正在加急为您备餐，请耐心等待',
+    WAITING_PICKUP: '餐品已备好，等待骑手到店取餐',
+    DELIVERING: '骑手正在全力配送中，请保持手机畅通',
+    DELIVERED: '感谢您的惠顾，期待下次再为您服务',
+    CANCELLED: '该订单已取消，欢迎重新选购',
+    REFUNDED: '订单款项已原路退回，请留意到账通知',
+  };
+  return map[order.value?.status || ''] || '订单状态已实时同步';
+});
+
+function goShop() {
+  const mid = order.value?.merchantId || order.value?.merchant?.id;
+  if (mid) router.push(`/merchant/${mid}`);
+}
+
+function copyOrderNo() {
+  if (!order.value?.orderNo) return;
+  navigator.clipboard?.writeText(String(order.value.orderNo)).then(
+    () => showToast('订单号已复制'),
+    () => showToast('复制失败，请长按复制'),
+  );
+}
+
+function callPhone(phone: string) {
+  if (!phone) return;
+  window.location.href = `tel:${phone}`;
+}
 
 function pay() {
   router.push(`/pay/${orderId}`);

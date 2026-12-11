@@ -47,7 +47,8 @@ export const apiRiders = (params: {
   size?: number;
 } = {}) => get('/admin/riders', params);
 export const apiRiderDetail = (id: number) => get(`/admin/riders/${id}/detail`);
-export const apiAuditRider = (id: number, pass: boolean) => put(`/admin/riders/${id}/audit`, { pass });
+export const apiAuditRider = (id: number, pass: boolean, remark?: string) =>
+  put(`/admin/riders/${id}/audit`, { pass, ...(remark ? { remark } : {}) });
 
 export const apiOrders = (params: {
   keyword?: string;
@@ -71,6 +72,8 @@ export const apiReviews = (params: {
 } = {}) => get('/admin/reviews', params);
 export const apiDeleteReview = (id: number) => del(`/admin/reviews/${id}`);
 
+export const apiBidCampaigns = (params: { status?: number; keyword?: string } = {}) =>
+  get('/admin/bid-campaigns', params);
 export const apiAuditCampaign = (id: number, pass: boolean) => put(`/admin/bid-campaigns/${id}/audit`, { pass });
 
 // ---- 竞价大厅（每周 3 个首页星选位，价高者得） ----

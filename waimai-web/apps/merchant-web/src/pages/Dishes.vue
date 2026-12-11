@@ -3,8 +3,13 @@
     <el-card>
       <div class="toolbar">
         <div class="toolbar-left">
-          <el-select v-model="categoryId" placeholder="全部分类" clearable style="width: 180px" @change="load">
+          <el-select v-model="categoryId" placeholder="全部分类" clearable style="width: 170px" @change="load">
             <el-option v-for="c in categories" :key="c.id" :label="c.name" :value="c.id" />
+          </el-select>
+          <el-select v-model="statusFilter" placeholder="全部状态" style="width: 120px">
+            <el-option label="全部状态" value="all" />
+            <el-option label="仅上架" value="online" />
+            <el-option label="仅下架" value="offline" />
           </el-select>
           <el-input
             v-model="keyword"
@@ -14,12 +19,12 @@
           />
         </div>
         <div class="toolbar-right">
-          <el-button @click="openCategory">新增分类</el-button>
+          <el-button @click="openCategoryManager">管理分类</el-button>
           <el-button type="primary" @click="openDish()">新增菜品</el-button>
         </div>
       </div>
 
-      <el-table :data="filteredDishes" stripe>
+      <el-table :data="filteredDishes" stripe v-loading="loading" empty-text="暂无符合条件的菜品">
         <el-table-column label="菜品" min-width="220">
           <template #default="{ row }">
             <div class="dish-cell">
@@ -74,7 +79,12 @@
         <el-table-column label="操作" width="150" fixed="right">
           <template #default="{ row }">
             <el-button size="small" @click="openDish(row)">编辑</el-button>
-            <el-button size="small" :type="row.status === 1 ? 'danger' : 'success'" @click="toggleStatus(row)">
+            <el-button
+              size="small"
+              :type="row.status === 1 ? 'danger' : 'success'"
+              :loading="togglingId === row.id"
+              @click="toggleStatus(row)"
+            >
               {{ row.status === 1 ? '下架' : '上架' }}
             </el-button>
           </template>
@@ -220,14 +230,31 @@
       </template>
     </el-drawer>
 
-    <el-dialog v-model="showCategory" title="新增分类" width="400px">
+    <el-dialog v-model="showCategoryManager" title="菜品分类管理" width="520px">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px">
+        <span style="font-size: 12.5px; color: #909399">排序数值越小展示越靠前；删除分类前请确保该分类下无菜品</span>
+        <el-button type="primary" size="small" @click="openCategory()">+ 新增分类</el-button>
+      </div>
+      <el-table :data="categories" size="small" border empty-text="暂无分类">
+        <el-table-column prop="name" label="分类名称" min-width="150" />
+        <el-table-column prop="sort" label="排序" width="80" />
+        <el-table-column label="操作" width="140">
+          <template #default="{ row }">
+            <el-button size="small" link type="primary" @click="openCategory(row)">编辑</el-button>
+            <el-button size="small" link type="danger" @click="removeCategory(row)">删除</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </el-dialog>
+
+    <el-dialog v-model="showCategory" :title="categoryForm.id ? '编辑分类' : '新增分类'" width="400px">
       <el-form label-width="80px">
-        <el-form-item label="名称"><el-input v-model="categoryForm.name" /></el-form-item>
+        <el-form-item label="名称"><el-input v-model="categoryForm.name" placeholder="如：招牌主食" /></el-form-item>
         <el-form-item label="排序"><el-input-number v-model="categoryForm.sort" :min="0" /></el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="showCategory = false">取消</el-button>
-        <el-button type="primary" @click="saveCategory">保存</el-button>
+        <el-button type="primary" :loading="savingCategory" @click="saveCategory">保存</el-button>
       </template>
     </el-dialog>
   </div>
@@ -235,10 +262,11 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import {
   apiCategories,
   apiSaveCategory,
+  apiDeleteCategory,
   apiDishes,
   apiSaveDish,
   apiDishStatus,
@@ -247,29 +275,36 @@ import {
 
 const categories = ref<any[]>([]);
 const dishes = ref<any[]>([]);
+const loading = ref(false);
 const categoryId = ref<number | undefined>();
+const statusFilter = ref<'all' | 'online' | 'offline'>('all');
 const keyword = ref('');
 const showDish = ref(false);
+const showCategoryManager = ref(false);
 const showCategory = ref(false);
 const editing = ref<any>(null);
 const form = ref<any>({});
 const detailImagesList = ref<string[]>([]);
 const comboList = ref<{ group: string; name: string; qty: string; desc?: string }[]>([]);
 const specGroups = ref<{ name: string; options: { label: string; delta: number }[] }[]>([]);
-const categoryForm = ref<any>({ name: '', sort: 0 });
+const categoryForm = ref<any>({ id: undefined, name: '', sort: 0 });
 const saving = ref(false);
+const savingCategory = ref(false);
+const togglingId = ref<number | null>(null);
 const uploadingMain = ref(false);
 
 const filteredDishes = computed(() => {
   const kw = keyword.value.trim().toLowerCase();
-  if (!kw) return dishes.value;
-  return dishes.value.filter((d) =>
-    [d.name, d.description, d.ingredients, d.tags]
+  return dishes.value.filter((d) => {
+    if (statusFilter.value === 'online' && d.status !== 1) return false;
+    if (statusFilter.value === 'offline' && d.status === 1) return false;
+    if (!kw) return true;
+    return [d.name, d.description, d.ingredients, d.tags]
       .filter(Boolean)
       .join(' ')
       .toLowerCase()
-      .includes(kw),
-  );
+      .includes(kw);
+  });
 });
 
 function parseImages(raw: any): string[] {
@@ -384,14 +419,32 @@ async function uploadDetailImage(opts: any) {
   }
 }
 
-function openCategory() {
-  categoryForm.value = { name: '', sort: 0 };
+function openCategoryManager() {
+  showCategoryManager.value = true;
+}
+
+function openCategory(cat?: any) {
+  categoryForm.value = cat
+    ? { id: cat.id, name: cat.name, sort: Number(cat.sort ?? 0) }
+    : { id: undefined, name: '', sort: categories.value.length };
   showCategory.value = true;
 }
 
 async function saveDish() {
+  if (!form.value.categoryId) {
+    ElMessage.warning('请选择所属分类');
+    return;
+  }
   if (!form.value.name?.trim()) {
     ElMessage.warning('请填写菜品名称');
+    return;
+  }
+  if (!form.value.price || Number(form.value.price) <= 0) {
+    ElMessage.warning('菜品现价必须大于 0');
+    return;
+  }
+  if (form.value.originalPrice != null && form.value.originalPrice > 0 && Number(form.value.originalPrice) < Number(form.value.price)) {
+    ElMessage.warning('原价不能低于现价，若无划线价请留空或设为 0');
     return;
   }
   saving.value = true;
@@ -433,36 +486,79 @@ async function saveDish() {
 }
 
 async function saveCategory() {
+  const name = (categoryForm.value.name || '').trim();
+  if (!name) {
+    ElMessage.warning('请输入分类名称');
+    return;
+  }
+  savingCategory.value = true;
   try {
-    await apiSaveCategory(categoryForm.value);
-    ElMessage.success('保存成功');
+    const payload: any = { name, sort: Number(categoryForm.value.sort ?? 0) };
+    if (categoryForm.value.id) payload.id = categoryForm.value.id;
+    await apiSaveCategory(payload);
+    ElMessage.success(categoryForm.value.id ? '分类已更新' : '分类已创建');
     showCategory.value = false;
-    loadCategories();
+    await loadCategories();
   } catch (e: any) {
-    ElMessage.error(e.message);
+    ElMessage.error(e?.message || '保存失败');
+  } finally {
+    savingCategory.value = false;
+  }
+}
+
+async function removeCategory(cat: any) {
+  try {
+    await ElMessageBox.confirm(`确认删除分类「${cat.name}」吗？`, '删除分类', {
+      type: 'warning',
+      confirmButtonText: '确认删除',
+      cancelButtonText: '取消',
+    });
+  } catch {
+    return;
+  }
+  try {
+    await apiDeleteCategory(cat.id);
+    ElMessage.success('分类已删除');
+    if (categoryId.value === cat.id) categoryId.value = undefined;
+    await loadCategories();
+    load();
+  } catch (e: any) {
+    ElMessage.error(e?.message || '删除失败，请先移出该分类下的菜品');
   }
 }
 
 async function toggleStatus(row: any) {
+  const nextStatus = row.status === 1 ? 0 : 1;
+  togglingId.value = row.id;
   try {
-    await apiDishStatus(row.id, row.status === 1 ? 0 : 1);
-    load();
+    await apiDishStatus(row.id, nextStatus);
+    ElMessage.success(nextStatus === 1 ? `「${row.name}」已上架` : `「${row.name}」已下架`);
+    await load();
   } catch (e: any) {
-    ElMessage.error(e.message);
+    ElMessage.error(e?.message || '状态更新失败');
+  } finally {
+    togglingId.value = null;
   }
 }
 
 async function loadCategories() {
   try {
     categories.value = (await apiCategories()) as any[];
-  } catch {}
+  } catch (e: any) {
+    ElMessage.error(e?.message || '分类加载失败');
+  }
 }
 
 async function load() {
+  loading.value = true;
   try {
     const data: any = await apiDishes(categoryId.value);
     dishes.value = data.records || [];
-  } catch {}
+  } catch (e: any) {
+    ElMessage.error(e?.message || '菜品加载失败');
+  } finally {
+    loading.value = false;
+  }
 }
 
 onMounted(() => {

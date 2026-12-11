@@ -2,7 +2,7 @@
   <div class="chat-page">
     <van-nav-bar title="订单沟通" left-arrow @click-left="goBack">
       <template #right>
-        <van-icon name="service-o" size="18" @click="showMembers = true" />
+        <van-icon name="friends-o" size="18" @click="showMembers = true" />
       </template>
     </van-nav-bar>
 
@@ -51,9 +51,9 @@
                 <img v-for="(u, i) in imagesOf(m)" :key="i" :src="u" class="img" @click="preview(imagesOf(m), i)" />
               </div>
               <!-- 订单卡片（系统自动发的，用户/商家也能主动发） -->
-              <div v-else-if="m.msgType === 'ORDER'" class="card">
+              <div v-else-if="m.msgType === 'ORDER'" class="card" style="cursor:pointer;" @click="router.push(`/map/${orderId}`)">
                 <div class="card-t">{{ m.payload?.merchantName || '订单' }}</div>
-                <div class="card-s">{{ m.payload?.orderNo }} · ¥{{ m.payload?.payAmount }}</div>
+                <div class="card-s">{{ m.payload?.orderNo }} · ¥{{ m.payload?.payAmount }} ›</div>
               </div>
               <!-- 工单卡片（只读：骑手不参与资金处置） -->
               <div v-else-if="m.msgType === 'TICKET'" class="card ticket">
@@ -63,7 +63,7 @@
               </div>
               <span v-else>{{ m.content }}</span>
             </div>
-            <div class="time">{{ m.createdAt }}</div>
+            <div class="time">{{ formatDateTime(m.createdAt) }}</div>
           </div>
         </template>
       </div>
@@ -78,7 +78,7 @@
         <div class="member"><span class="k">骑手</span><span class="v">{{ session?.riderName || '我' }}</span></div>
         <div class="member"><span class="k">订单</span><span class="v">{{ session?.orderNo || '—' }}<span v-if="session?.payAmount != null"> · ¥{{ session.payAmount }}</span></span></div>
         <div class="member" v-if="session?.chatDeadline">
-          <span class="k">沟通截止</span><span class="v">{{ session.chatDeadline }}</span>
+          <span class="k">沟通截止</span><span class="v">{{ formatDateTime(session.chatDeadline) }}</span>
         </div>
       </div>
     </van-popup>
@@ -137,7 +137,7 @@ import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showToast, showImagePreview } from 'vant';
 import { apiImOpen, apiImMessages, apiImSend, apiUpload } from '@/api';
-import { WsClient } from '@waimai/shared';
+import { WsClient, formatDateTime } from '@waimai/shared';
 
 const route = useRoute();
 const router = useRouter();
@@ -175,9 +175,21 @@ function roleLabel(role: string) {
   return role === 'USER' ? (session.value?.customerName || '顾客') : role === 'MERCHANT' ? '商家' : role === 'SYSTEM' ? '系统' : '骑手';
 }
 
-function sendQuick(q: string) {
-  text.value = q;
-  send();
+async function sendQuick(q: string) {
+  if (!q || sending.value || !session.value?.id) return;
+  if (session.value.chatOpen === false) {
+    showToast('沟通已关闭');
+    return;
+  }
+  sending.value = true;
+  try {
+    await apiImSend(session.value.id, { msgType: 'TEXT', content: q });
+    await load(true);
+  } catch (e: any) {
+    showToast(e.message || '发送失败');
+  } finally {
+    sending.value = false;
+  }
 }
 
 /** 头像首字：自己发显示「我」，与气泡上方的身份标签保持同一套文案 */

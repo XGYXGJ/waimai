@@ -2,7 +2,7 @@
   <div class="search-page">
     <van-nav-bar left-arrow @click-left="$router.back()">
       <template #title>
-        <van-search v-model="keyword" placeholder="搜索商家、菜品" @search="search" autofocus />
+        <van-search v-model="keyword" placeholder="搜索商家、菜品" @search="search" @clear="onClear" autofocus />
       </template>
     </van-nav-bar>
 
@@ -24,50 +24,69 @@
         <span>搜索结果</span>
       </h2>
 
-      <div class="list">
-        <div
-          class="merchant-item"
-          v-for="(m, idx) in merchants"
-          :key="m.id"
-          @click="openMerchant(m, idx)"
-        >
-          <div class="merchant-body">
-            <div class="merchant-name">
-              <span class="merchant-title">{{ m.shopName }}</span>
-              <van-tag v-if="m.isAd" type="warning" plain size="mini">广告</van-tag>
-            </div>
-            <div class="merchant-meta">
-              <van-icon name="star" size="11" class="meta-icon" />
-              <span>{{ m.rating || 4.5 }}</span>
-              <span class="meta-dot">·</span>
-              <span>月售{{ m.monthlySales || 0 }}</span>
-            </div>
-          </div>
-          <van-icon name="arrow" size="12" class="item-arrow" />
-        </div>
+      <div v-if="searching" class="search-loading">
+        <van-loading size="22">搜索中…</van-loading>
       </div>
 
-      <template v-if="dishes.length">
-        <h2 class="block-title dish-title">相关菜品</h2>
-        <div
-          class="dish-item"
-          v-for="d in dishes"
-          :key="d.dishId"
-          @click="$router.push({ path: `/merchant/${d.merchantId}`, query: { source: 'SEARCH' } })"
-        >
-          <span class="dish-name">{{ d.dishName }}</span>
-          <span class="price">{{ d.price }}</span>
+      <template v-else>
+        <div class="list">
+          <div
+            class="merchant-item"
+            v-for="(m, idx) in merchants"
+            :key="m.id"
+            @click="openMerchant(m, idx)"
+          >
+            <div class="merchant-body">
+              <div class="merchant-name">
+                <span class="merchant-title">{{ m.shopName }}</span>
+                <van-tag v-if="m.isAd" type="warning" plain size="mini">广告</van-tag>
+              </div>
+              <div class="merchant-meta">
+                <van-icon name="star" size="11" class="meta-icon" />
+                <span>{{ m.rating || 4.5 }}</span>
+                <span class="meta-dot">·</span>
+                <span>月售{{ m.monthlySales || 0 }}</span>
+                <template v-if="m.minOrderAmount != null">
+                  <span class="meta-dot">·</span>
+                  <span>起送¥{{ m.minOrderAmount }}</span>
+                </template>
+                <template v-if="m.deliveryFee != null">
+                  <span class="meta-dot">·</span>
+                  <span>配送¥{{ m.deliveryFee }}</span>
+                </template>
+                <template v-if="m.distanceKm != null">
+                  <span class="meta-dot">·</span>
+                  <span>{{ Number(m.distanceKm).toFixed(1) }}km</span>
+                </template>
+              </div>
+            </div>
+            <van-icon name="arrow" size="12" class="item-arrow" />
+          </div>
         </div>
-      </template>
 
-      <van-empty v-if="!merchants.length && !dishes.length" description="未找到相关内容" />
+        <template v-if="dishes.length">
+          <h2 class="block-title dish-title">相关菜品</h2>
+          <div
+            class="dish-item"
+            v-for="d in dishes"
+            :key="d.dishId"
+            @click="$router.push({ path: `/merchant/${d.merchantId}`, query: { source: 'SEARCH' } })"
+          >
+            <span class="dish-name">{{ d.dishName }}</span>
+            <span class="price">{{ d.price }}</span>
+          </div>
+        </template>
+
+        <van-empty v-if="!merchants.length && !dishes.length" description="未找到相关内容" />
+      </template>
     </section>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, watch, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { getSavedLocation } from '@waimai/shared';
 import { apiMerchantList, apiSearchDishes, apiSearchHistory, apiSaveSearch, apiAdClick } from '@/api';
 import { trackImpressions, type TrafficSource } from '@/utils/traffic';
 
@@ -78,6 +97,19 @@ const history = ref<string[]>([]);
 const merchants = ref<any[]>([]);
 const dishes = ref<any[]>([]);
 const searched = ref(false);
+const searching = ref(false);
+
+function onClear() {
+  searched.value = false;
+  merchants.value = [];
+  dishes.value = [];
+}
+
+watch(keyword, (val) => {
+  if (!val.trim() && searched.value) {
+    onClear();
+  }
+});
 
 function openMerchant(m: any, idx: number) {
   if (m?.isAd && m?.adCampaignId) {
@@ -90,26 +122,40 @@ async function search() {
   const k = keyword.value.trim();
   if (!k) return;
   searched.value = true;
+  searching.value = true;
   apiSaveSearch(k);
+  const loc = getSavedLocation();
   try {
-    const m: any = await apiMerchantList({ keyword: k });
-    merchants.value = m.records || [];
-    trackImpressions(
-      merchants.value.map((x: any) => ({
-        merchantId: x.id,
-        source: (x.isAd ? 'SEARCH_AD' : 'SEARCH') as TrafficSource,
-      }))
-    );
-  } catch {}
-  try {
-    const d: any = await apiSearchDishes(k);
-    dishes.value = d.records || [];
-    trackImpressions(
-      dishes.value
-        .filter((x: any) => x.merchantId)
-        .map((x: any) => ({ merchantId: x.merchantId, source: 'SEARCH' as TrafficSource }))
-    );
-  } catch {}
+    const [mRes, dRes] = await Promise.allSettled([
+      apiMerchantList({ keyword: k, lng: loc?.lng, lat: loc?.lat }),
+      apiSearchDishes(k),
+    ]);
+    if (mRes.status === 'fulfilled') {
+      const m: any = mRes.value;
+      merchants.value = m.records || [];
+      trackImpressions(
+        merchants.value.map((x: any) => ({
+          merchantId: x.id,
+          source: (x.isAd ? 'SEARCH_AD' : 'SEARCH') as TrafficSource,
+        }))
+      );
+    } else {
+      merchants.value = [];
+    }
+    if (dRes.status === 'fulfilled') {
+      const d: any = dRes.value;
+      dishes.value = d.records || [];
+      trackImpressions(
+        dishes.value
+          .filter((x: any) => x.merchantId)
+          .map((x: any) => ({ merchantId: x.merchantId, source: 'SEARCH' as TrafficSource }))
+      );
+    } else {
+      dishes.value = [];
+    }
+  } finally {
+    searching.value = false;
+  }
 }
 
 onMounted(async () => {
@@ -279,6 +325,12 @@ onMounted(async () => {
 .dish-item:last-child {
   padding-bottom: 0;
   border-bottom: 0;
+}
+
+.search-loading {
+  padding: 28px 0;
+  display: flex;
+  justify-content: center;
 }
 
 .dish-name {

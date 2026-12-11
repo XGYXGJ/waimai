@@ -42,7 +42,7 @@
     </el-card>
 
     <!-- 菜品预测明细表 -->
-    <el-card>
+    <el-card v-loading="loading">
       <template #header>
         <div class="table-head">
           <span>各菜品明日备货清单（点击行查看上方大图）</span>
@@ -60,6 +60,7 @@
         highlight-current-row
         @row-click="selectDish"
         row-class-name="clickable-row"
+        empty-text="暂无历史销量数据"
       >
         <el-table-column prop="dishName" label="菜品名称" min-width="160" />
         <el-table-column label="近7日均销" width="120">
@@ -83,7 +84,6 @@
           </template>
         </el-table-column>
       </el-table>
-      <el-empty v-if="!filteredItems.length" description="暂无历史销量数据" />
     </el-card>
   </div>
 </template>
@@ -91,9 +91,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import * as echarts from 'echarts';
+import { ElMessage } from 'element-plus';
 import { apiForecast } from '@/api';
 
 const items = ref<any[]>([]);
+const loading = ref(false);
 const keyword = ref('');
 const activeDishId = ref<number | null>(null);
 const mainChartRef = ref<HTMLElement | null>(null);
@@ -243,14 +245,17 @@ function onResize() {
 
 onMounted(async () => {
   window.addEventListener('resize', onResize);
+  loading.value = true;
   try {
     const data: any = await apiForecast();
     items.value = data.items || [];
     if (items.value.length) activeDishId.value = items.value[0].dishId;
     renderMainChart();
     renderSparklines();
-  } catch {
-    /* 静默 */
+  } catch (e: any) {
+    ElMessage.error(e?.message || '销量预测数据加载失败');
+  } finally {
+    loading.value = false;
   }
 });
 

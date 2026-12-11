@@ -261,7 +261,8 @@
       <!-- 提交 -->
       <div class="submit-bar">
         <div class="total">
-          合计：<span class="price total-price">{{ money(totalAmount) }}</span>
+          <div>合计：<span class="price total-price">{{ money(totalAmount) }}</span></div>
+          <div v-if="totalDiscount > 0" style="font-size:11px;color:#ff6034;margin-top:2px;">已优惠 ¥{{ money(totalDiscount) }}</div>
         </div>
         <van-button
           type="primary"
@@ -469,11 +470,14 @@ const gapToMin = computed(() => Math.max(0, minOrderAmount.value - dishAmount.va
 const hasOfflineItem = computed(() => items.value.some((i) => i.dishStatus !== undefined && i.dishStatus !== 1));
 
 const shopClosed = computed(() => openStatus.value !== 1);
+const hasStockShortItem = computed(() => items.value.some((it) => isStockShort(it)));
+const totalDiscount = computed(() => Number(couponDiscount.value || 0) + Number(fullReductionDiscount.value || 0));
 
 const canSubmit = computed(() =>
   !submitting.value
   && items.value.length > 0
   && !hasOfflineItem.value
+  && !hasStockShortItem.value
   && !shopClosed.value
   && gapToMin.value <= 0
   && !!selectedAddress.value
@@ -484,6 +488,7 @@ const submitText = computed(() => {
   if (!items.value.length) return '购物车为空';
   if (shopClosed.value) return '店铺休息中';
   if (hasOfflineItem.value) return '有商品已下架';
+  if (hasStockShortItem.value) return '有商品库存不足';
   if (gapToMin.value > 0) return `差 ¥${money(gapToMin.value)} 起送`;
   if (!selectedAddress.value) return allOutOfRange.value ? '请填写新地址' : '请选择收货地址';
   if (!inRange.value) return '超出配送范围';

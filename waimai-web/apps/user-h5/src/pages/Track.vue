@@ -44,6 +44,7 @@ let map: any = null;
 let riderMarker: any = null;
 let trackLine: any = null;
 let unmounted = false;
+let centeredOnce = false;
 let initialCenter: [number, number] = [113.32, 23.096];
 
 function initMap(center: [number, number]) {
@@ -87,7 +88,10 @@ onMounted(async () => {
     const lat = Number(msg.lat);
     if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
     if (riderMarker) riderMarker.setPosition([lng, lat]);
-    if (map) map.setCenter([lng, lat]);
+    if (map && !centeredOnce) {
+      map.setCenter([lng, lat]);
+      centeredOnce = true;
+    }
     if (trackLine) trackLine.setPath([...trackLine.getPath(), [lng, lat]]);
   });
   ws.on('ORDER_STATUS', (msg) => {
@@ -98,7 +102,7 @@ onMounted(async () => {
   const ok = await loadAmap(['AMap.Scale']);
   if (unmounted) return;
   initMap(initialCenter);
-  if (!ok) statusText.value = '地图未配置（管理端填写 map.js_key 后可见地图）';
+  if (!ok) statusText.value = '地图服务暂不可用，配送状态仍将实时更新';
 });
 
 onUnmounted(() => {

@@ -232,6 +232,8 @@ async function send() {
 }
 
 async function onToolAction(payload: { toolName: string; args: Record<string, any>; confirmed: boolean }) {
+  if (sending.value) return;
+  sending.value = true;
   try {
     const res = await apiAiToolExecute(payload.toolName, payload.args, payload.confirmed);
     if (res.errorCode === 'REQUIRES_CONFIRMATION') {
@@ -241,7 +243,7 @@ async function onToolAction(payload: { toolName: string; args: Record<string, an
         pendingConfirmations: [
           {
             toolName: payload.toolName,
-            label: payload.toolName,
+            label: toolLabel(payload.toolName),
             args: payload.args,
             confirmText: res.data?.confirmText || res.message || '确定继续执行该操作吗？',
           },
@@ -264,6 +266,7 @@ async function onToolAction(payload: { toolName: string; args: Record<string, an
   } catch (e: any) {
     showToast(e?.message || '操作失败');
   } finally {
+    sending.value = false;
     await scrollToBottom();
   }
 }

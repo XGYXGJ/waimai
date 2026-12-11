@@ -63,14 +63,19 @@ function ensureWs() {
   refreshUnread();
 }
 
+function onUnreadRefresh() {
+  refreshUnread();
+}
+
 watch(() => route.fullPath, ensureWs, { immediate: true });
 
 onMounted(() => {
-  ensureWs();
+  window.addEventListener('waimai:im-unread-refresh', onUnreadRefresh);
   timer = window.setInterval(refreshUnread, 15000);
 });
 
 onUnmounted(() => {
+  window.removeEventListener('waimai:im-unread-refresh', onUnreadRefresh);
   if (timer) clearInterval(timer);
   ws?.close();
 });

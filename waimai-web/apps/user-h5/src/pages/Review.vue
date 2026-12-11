@@ -44,7 +44,7 @@
 
       <!-- 提交 -->
       <section class="card submit-card">
-        <van-button round block type="primary" color="var(--wm-primary)" class="submit-btn" @click="submit">
+        <van-button round block type="primary" color="var(--wm-primary)" class="submit-btn" :loading="submitting" @click="submit">
           提交评价
         </van-button>
         <p class="submit-tip">提交后不可修改，请确认内容无误</p>
@@ -65,6 +65,7 @@ const orderId = Number(route.params.id);
 const rating = ref(5);
 const content = ref('');
 const fileList = ref<any[]>([]);
+const submitting = ref(false);
 
 async function onUploadImg(item: any) {
   const arr = Array.isArray(item) ? item : [item];
@@ -86,6 +87,12 @@ async function onUploadImg(item: any) {
 }
 
 async function submit() {
+  if (submitting.value) return;
+  if (fileList.value.some((f: any) => f.status === 'uploading')) {
+    showToast('图片仍在上传中，请稍候再提交');
+    return;
+  }
+  submitting.value = true;
   try {
     const imgs = fileList.value.map((f: any) => f.url).filter(Boolean);
     await apiSubmitReview(orderId, {
@@ -97,6 +104,8 @@ async function submit() {
     router.replace('/orders');
   } catch (e: any) {
     showToast(e.message || '提交失败');
+  } finally {
+    submitting.value = false;
   }
 }
 </script>

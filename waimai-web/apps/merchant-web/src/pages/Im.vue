@@ -100,7 +100,7 @@
                       currentSession?.chatOpen === false
                         ? '已结束（只读）'
                         : currentSession?.chatDeadline
-                          ? `可沟通至 ${currentSession.chatDeadline.slice(5, 16)}`
+                          ? `可沟通至 ${formatDateTime(currentSession.chatDeadline)}`
                           : '沟通进行中'
                     }}
                   </el-tag>
@@ -154,7 +154,7 @@
                                 : '系统'
                         }}
                       </span>
-                      <span v-if="m.createdAt" class="msg-time">{{ m.createdAt }}</span>
+                      <span v-if="m.createdAt" class="msg-time">{{ formatDateTime(m.createdAt) }}</span>
                     </div>
 
                     <!-- 订单卡片 -->
@@ -263,7 +263,7 @@
           <el-option label="已驳回" value="REJECTED" />
         </el-select>
 
-        <el-table :data="tickets" border size="small">
+        <el-table :data="tickets" border size="small" v-loading="loadingTickets" empty-text="该状态下暂无工单">
           <el-table-column prop="id" label="工单号" width="80" />
           <el-table-column label="类型" width="90">
             <template #default="{ row }">{{ row.typeText }}</template>
@@ -286,7 +286,9 @@
             </template>
           </el-table-column>
           <el-table-column prop="merchantReply" label="处理意见" min-width="140" show-overflow-tooltip />
-          <el-table-column prop="createdAt" label="申请时间" width="140" />
+          <el-table-column label="申请时间" width="160">
+            <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
+          </el-table-column>
           <el-table-column label="操作" width="200" fixed="right">
             <template #default="{ row }">
               <el-button
@@ -305,7 +307,6 @@
             </template>
           </el-table-column>
         </el-table>
-        <el-empty v-if="!tickets.length" description="该状态下暂无工单" />
       </el-tab-pane>
     </el-tabs>
 
@@ -323,7 +324,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import { ElMessage } from 'element-plus';
-import { WsClient } from '@waimai/shared';
+import { formatDateTime } from '@waimai/shared';
 import {
   apiImSessions,
   apiImMarkAllRead,
@@ -358,6 +359,7 @@ let msgInFlight = false;
 let loadToken = 0;
 
 const tickets = ref<any[]>([]);
+const loadingTickets = ref(false);
 const ticketStatus = ref('');
 const showHandle = ref(false);
 const handleReply = ref('');
@@ -453,6 +455,7 @@ async function markAllRead() {
   try {
     await apiImMarkAllRead();
     sessions.value = sessions.value.map((s) => ({ ...s, unread: 0 }));
+    window.dispatchEvent(new CustomEvent('waimai:merchant-badges'));
     ElMessage.success('已全部标为已读');
   } catch (e: any) {
     ElMessage.error(e.message || '操作失败');
@@ -498,12 +501,26 @@ async function select(s: any) {
   current.value = s;
   lastId.value = 0;
   await loadMessages(true);
-  loadSessions();
+  await loadSessions();
+  window.dispatchEvent(new CustomEvent('waimai:merchant-badges'));
 }
 
-function sendQuick(q: string) {
-  text.value = q;
-  sendText();
+async function sendQuick(q: string) {
+  if (!currentId.value || sending.value) return;
+  if (currentSession.value?.chatOpen === false) {
+    ElMessage.warning(currentSession.value?.chatCloseReason || '沟通已关闭');
+    return;
+  }
+  sending.value = true;
+  try {
+    await apiImSend(currentId.value, { msgType: 'TEXT', content: q });
+    await loadMessages();
+    loadSessions();
+  } catch (e: any) {
+    ElMessage.error(e.message || '发送失败');
+  } finally {
+    sending.value = false;
+  }
 }
 
 async function sendText() {
@@ -514,9 +531,9 @@ async function sendText() {
     return;
   }
   sending.value = true;
-  text.value = '';
   try {
     await apiImSend(currentId.value, { msgType: 'TEXT', content });
+    text.value = '';
     await loadMessages();
     loadSessions();
   } catch (e: any) {
@@ -552,10 +569,13 @@ async function uploadImage(opts: any) {
 }
 
 async function loadTickets() {
+  loadingTickets.value = true;
   try {
     tickets.value = (await apiImTickets(ticketStatus.value || undefined)) || [];
   } catch (e: any) {
     ElMessage.error(e.message || '加载工单失败');
+  } finally {
+    loadingTickets.value = false;
   }
 }
 
@@ -578,6 +598,7 @@ async function submitHandle() {
     showHandle.value = false;
     await loadTickets();
     if (currentId.value) await loadMessages();
+    window.dispatchEvent(new CustomEvent('waimai:merchant-badges'));
   } catch (e: any) {
     ElMessage.error(e.message || '处理失败');
   } finally {
@@ -592,24 +613,27 @@ function gotoSession(row: any) {
 }
 
 let timer: any = null;
-let ws: WsClient | null = null;
+function onMerchantWs(ev: Event) {
+  const detail = (ev as CustomEvent).detail;
+  if (detail?.type === 'IM_MESSAGE') {
+    if (currentId.value) loadMessages();
+    loadSessions();
+  } else if (detail?.type === 'TICKET_UPDATE') {
+    loadTickets();
+  }
+}
 onMounted(async () => {
   await loadSessions();
   await loadTickets();
-  ws = new WsClient();
-  ws.connect();
-  ws.on('IM_MESSAGE', () => {
-    if (currentId.value) loadMessages();
-    loadSessions();
-  });
+  window.addEventListener('waimai:merchant-ws', onMerchantWs);
   timer = setInterval(() => {
     if (currentId.value) loadMessages();
     if (tab.value === 'ticket') loadTickets();
-  }, 3000);
+  }, 4000);
 });
 onUnmounted(() => {
   if (timer) clearInterval(timer);
-  ws?.close();
+  window.removeEventListener('waimai:merchant-ws', onMerchantWs);
 });
 </script>
 

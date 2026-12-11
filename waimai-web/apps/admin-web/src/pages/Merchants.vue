@@ -81,8 +81,8 @@
           <template #default="{ row }">
             <el-button size="small" plain @click.stop="openDetail(row)">详情</el-button>
             <template v-if="row.auditStatus === 0">
-              <el-button size="small" type="primary" @click.stop="audit(row, true)">通过</el-button>
-              <el-button size="small" type="danger" @click.stop="audit(row, false)">驳回</el-button>
+              <el-button size="small" type="primary" :loading="actingId === row.id" @click.stop="audit(row, true)">通过</el-button>
+              <el-button size="small" type="danger" :loading="actingId === row.id" @click.stop="audit(row, false)">驳回</el-button>
             </template>
           </template>
         </el-table-column>
@@ -133,6 +133,14 @@
               <div class="s-meta">{{ detail.merchant.address || '未填写地址' }}</div>
             </div>
             <div class="s-actions">
+              <template v-if="detail.merchant.auditStatus === 0">
+                <el-button size="small" type="primary" :loading="actingId === detail.merchant.id" @click="audit(detail.merchant, true)">
+                  审核通过
+                </el-button>
+                <el-button size="small" type="danger" :loading="actingId === detail.merchant.id" @click="audit(detail.merchant, false)">
+                  驳回入驻
+                </el-button>
+              </template>
               <el-button size="small" type="primary" plain @click="goShopTraffic(detail.merchant.id)">
                 流量分析
               </el-button>
@@ -268,7 +276,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { apiMerchants, apiAuditMerchant, apiMerchantDetail, apiUserStatus } from '@/api';
 
 const router = useRouter();
@@ -281,6 +289,7 @@ const total = ref(0);
 const page = ref(1);
 const size = ref(10);
 const loading = ref(false);
+const actingId = ref<number | null>(null);
 
 const drawerVisible = ref(false);
 const detailLoading = ref(false);
@@ -343,12 +352,39 @@ function statusTag(s?: string): any {
 }
 
 async function audit(row: any, pass: boolean) {
+  let remark = '';
   try {
-    await apiAuditMerchant(row.id, pass, pass ? '' : '资质不符');
-    ElMessage.success('操作成功');
-    load();
+    if (pass) {
+      await ElMessageBox.confirm(`确认审核通过商户「${row.shopName}」的入驻申请吗？`, '审核通过', {
+        type: 'info',
+        confirmButtonText: '确认通过',
+        cancelButtonText: '取消',
+      });
+    } else {
+      const res = await ElMessageBox.prompt(`请输入驳回「${row.shopName}」的原因`, '驳回入驻', {
+        inputPlaceholder: '如：营业执照照片模糊 / 店铺地址信息不完整',
+        inputValue: '资质信息不完整，请核对后重新提交',
+        inputValidator: (v) => (v && v.trim() ? true : '请填写驳回原因'),
+        confirmButtonText: '确认驳回',
+        cancelButtonText: '取消',
+      });
+      remark = (res.value || '').trim();
+    }
+  } catch {
+    return;
+  }
+  actingId.value = row.id;
+  try {
+    await apiAuditMerchant(row.id, pass, remark);
+    ElMessage.success(pass ? '已审核通过' : '已驳回申请');
+    await load();
+    if (drawerVisible.value && detail.value?.merchant?.id === row.id) {
+      detail.value.merchant.auditStatus = pass ? 1 : 2;
+    }
   } catch (e: any) {
-    ElMessage.error(e.message);
+    ElMessage.error(e?.message || '操作失败');
+  } finally {
+    actingId.value = null;
   }
 }
 
@@ -419,6 +455,17 @@ async function toggleOwnerAccount() {
   const m = detail.value?.merchant;
   if (!m?.userId) return;
   const next = m.accountStatus === 1 ? 0 : 1;
+  try {
+    await ElMessageBox.confirm(
+      next === 0
+        ? `确认封禁商户「${m.shopName}」的登录账号吗？封禁后商户将无法登录经营后台。`
+        : `确认解封商户「${m.shopName}」的登录账号吗？`,
+      next === 0 ? '封禁商户账号' : '解封商户账号',
+      { type: next === 0 ? 'warning' : 'info' },
+    );
+  } catch {
+    return;
+  }
   try {
     await apiUserStatus(m.userId, next);
     m.accountStatus = next;

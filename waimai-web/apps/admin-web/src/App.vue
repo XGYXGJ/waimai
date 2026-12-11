@@ -92,7 +92,7 @@ import {
   TrendCharts, Setting, Cpu, DataAnalysis, ArrowDown, PieChart, Document,
 } from '@element-plus/icons-vue';
 import { useRouter, useRoute } from 'vue-router';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { hasValidSession, logoutServer, apiChangePassword, clearAuth, buildBrandLogoSvg } from '@waimai/shared';
 
 const brandLogoSvg = buildBrandLogoSvg('admin', 38);
@@ -165,6 +165,15 @@ async function handleCommand(cmd: string) {
     return;
   }
   if (cmd === 'logout') {
+    try {
+      await ElMessageBox.confirm('确认退出管理员控制台吗？', '退出登录', {
+        type: 'warning',
+        confirmButtonText: '确认退出',
+        cancelButtonText: '取消',
+      });
+    } catch {
+      return;
+    }
     await logoutServer();
     syncAuth();
     router.replace('/login');

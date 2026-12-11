@@ -80,12 +80,18 @@
 
     <!-- 4. 商户菜单卡片 -->
     <div v-else-if="card.cardType === 'dish_list'" class="ai-card-body list-body">
-      <div class="mini-row" v-for="dish in (d.dishes || []).slice(0, 8)" :key="dish.id">
+      <div
+        class="mini-row"
+        style="cursor:pointer;"
+        v-for="dish in (d.dishes || []).slice(0, 8)"
+        :key="dish.id"
+        @click="openDish(dish)"
+      >
         <div class="mini-main">
           <div class="mini-title">{{ dish.name }}</div>
           <div class="mini-sub">{{ dish.categoryName || '热销菜品' }} · 月售 {{ dish.monthlySales || 0 }}</div>
         </div>
-        <div class="mini-right kv-price">¥{{ money(dish.price) }}</div>
+        <div class="mini-right kv-price">¥{{ money(dish.price) }} ›</div>
       </div>
       <div v-if="!d.dishes?.length" class="empty-tip">该商家暂未上架菜品</div>
     </div>
@@ -148,10 +154,10 @@
         type="danger"
         block
         round
-        :disabled="!refundReason || submitting"
+        :disabled="!refundReason || submitting || formSubmitted"
         :loading="submitting"
         @click="submitRefund"
-      >确认提交退款</van-button>
+      >{{ formSubmitted ? '已提交申请' : '确认提交退款' }}</van-button>
     </div>
 
     <!-- 8. 退款完成卡片 -->
@@ -234,8 +240,13 @@ const emit = defineEmits<{
 const router = useRouter();
 const d = computed(() => props.card.data || {});
 const submitting = ref(false);
+const formSubmitted = ref(false);
 const refundReason = ref('');
-const addrForm = reactive({ contact: '', phone: '', detail: '' });
+const addrForm = reactive({
+  contact: String(props.card.data?.contact || ''),
+  phone: String(props.card.data?.phone || ''),
+  detail: String(props.card.data?.detail || props.card.data?.address || ''),
+});
 
 const TYPE_LABELS: Record<string, string> = {
   order_detail: '订单',
@@ -299,36 +310,53 @@ async function handleAction(act: AiCardAction) {
   emit('tool-action', { toolName: act.tool, args: act.args || {}, confirmed });
 }
 
+function openDish(dish: any) {
+  const mid = dish?.merchantId || d.value?.merchantId;
+  if (mid && dish?.id) {
+    router.push(`/merchant/${mid}/dish/${dish.id}`);
+  } else if (mid) {
+    router.push(`/merchant/${mid}`);
+  }
+}
+
 function submitRefund() {
-  if (!refundReason.value) return;
+  if (!refundReason.value || formSubmitted.value) return;
   submitting.value = true;
+  formSubmitted.value = true;
   emit('tool-action', {
     toolName: 'apply_refund',
     args: { orderId: d.value.orderId, reason: refundReason.value },
     confirmed: true,
   });
-  setTimeout(() => { submitting.value = false; }, 500);
+  setTimeout(() => { submitting.value = false; }, 600);
 }
 
 function submitAddress() {
-  if (!addrForm.contact.trim() || !addrForm.phone.trim() || !addrForm.detail.trim()) {
+  if (formSubmitted.value) return;
+  const phone = addrForm.phone.trim();
+  if (!addrForm.contact.trim() || !phone || !addrForm.detail.trim()) {
     showToast('请完整填写收货信息');
     return;
   }
+  if (!/^1\d{10}$/.test(phone)) {
+    showToast('请输入正确的 11 位手机号');
+    return;
+  }
   submitting.value = true;
+  formSubmitted.value = true;
   emit('tool-action', {
     toolName: 'update_address',
     args: {
       addressId: d.value.addressId,
       address: {
         contact: addrForm.contact.trim(),
-        phone: addrForm.phone.trim(),
+        phone,
         detail: addrForm.detail.trim(),
       },
     },
     confirmed: true,
   });
-  setTimeout(() => { submitting.value = false; }, 500);
+  setTimeout(() => { submitting.value = false; }, 600);
 }
 </script>
 

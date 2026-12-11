@@ -2,8 +2,13 @@
   <div class="pay-page">
     <van-nav-bar title="支付" left-arrow @click-left="onBack" />
 
+    <!-- 首屏拉取订单信息，避免闪现“支付已超时”与 ¥0.00 -->
+    <div v-if="initialLoading" class="init-loading">
+      <van-loading size="28" vertical>正在加载订单信息…</van-loading>
+    </div>
+
     <!-- 订单已经不能再支付（超时被系统取消 / 已支付 / 已退款） -->
-    <div v-if="invalid" class="invalid-box">
+    <div v-else-if="invalid" class="invalid-box">
       <div class="invalid-icon">
         <van-icon name="clock-o" size="34" />
       </div>
@@ -17,9 +22,13 @@
     <div v-else class="pay-body">
       <!-- 支付金额 -->
       <section class="card amount-card">
-        <div class="amount-label">支付金额</div>
+        <div class="amount-label">{{ order.merchantName ? `${order.merchantName} · 支付金额` : '支付金额' }}</div>
         <!-- .price 自带 ¥ 前缀与等宽数字，不再手写货币符号 -->
         <div class="amount-value price">{{ money(amount) }}</div>
+        <div v-if="orderAddressText" class="amount-addr">
+          <van-icon name="location-o" size="13" />
+          <span>{{ orderAddressText }}</span>
+        </div>
       </section>
 
       <!-- 支付倒计时：与后端 MQ 延迟队列（15 分钟）同源，超时会自动取消 -->
@@ -120,6 +129,7 @@ const orderId = Number(route.params.orderId);
 
 const amount = ref(0);
 const order = ref<any>({});
+const initialLoading = ref(true);
 const paying = ref(false);
 const cancelling = ref(false);
 /** 倒计时剩余秒数，由后端 payRemainSeconds 初始化 */
@@ -138,7 +148,11 @@ const DEFAULT_TIMEOUT_SECONDS = 15 * 60;
 
 let timer: number | null = null;
 
-const expired = computed(() => remain.value <= 0);
+const expired = computed(() => !initialLoading.value && remain.value <= 0);
+const orderAddressText = computed(() => {
+  const o = order.value || {};
+  return o.addressText || o.address?.detail || '';
+});
 
 const mmss = computed(() => {
   const m = Math.floor(remain.value / 60);
@@ -356,6 +370,7 @@ function onBack() {
 }
 
 onMounted(async () => {
+  initialLoading.value = true;
   try {
     const data: any = await apiOrderDetail(orderId);
     order.value = data;
@@ -373,6 +388,8 @@ onMounted(async () => {
     else refreshStatus();
   } catch (e: any) {
     showToast(e?.message || '订单加载失败');
+  } finally {
+    initialLoading.value = false;
   }
 });
 
@@ -391,6 +408,23 @@ onUnmounted(() => {
 
 .pay-body {
   padding-top: var(--wm-space-3);
+}
+
+.init-loading {
+  padding: 96px 16px;
+  display: flex;
+  justify-content: center;
+}
+
+.amount-addr {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  max-width: 100%;
+  font-size: var(--wm-font-xs);
+  color: var(--wm-text-3);
 }
 
 /* ---------------- 卡片：与 Home / MerchantDetail 同一套壳 ---------------- */

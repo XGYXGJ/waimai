@@ -154,7 +154,7 @@
               :label="d.shopName || '进入店铺查看'"
               :value="`¥${Number(d.price || 0).toFixed(2)}`"
               is-link
-              @click="goMerchant(d.merchantId)"
+              @click="goDish(d.merchantId, d.dishId)"
             />
             <van-empty v-if="!dishFavorites.length" description="暂无收藏菜品" />
           </div>
@@ -167,7 +167,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
-import { showToast } from 'vant';
+import { showToast, showConfirmDialog } from 'vant';
 import { clearAuth, logoutServer, apiChangePassword } from '@waimai/shared';
 import { useUserStore } from '@/stores/user';
 import { apiFavorites, apiUpdateProfile, apiUpload } from '@/api';
@@ -299,7 +299,21 @@ function goMerchant(merchantId: number) {
   router.push({ path: `/merchant/${merchantId}`, query: { source: 'DIRECT' } });
 }
 
+function goDish(merchantId: number, dishId?: number) {
+  showFav.value = false;
+  if (dishId) {
+    router.push(`/merchant/${merchantId}/dish/${dishId}`);
+  } else {
+    router.push({ path: `/merchant/${merchantId}`, query: { source: 'DIRECT' } });
+  }
+}
+
 async function logout() {
+  try {
+    await showConfirmDialog({ title: '退出登录', message: '确定要退出当前账号吗？' });
+  } catch {
+    return;
+  }
   await logoutServer();
   showToast('已安全退出');
   router.replace('/login');

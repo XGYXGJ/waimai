@@ -23,7 +23,7 @@
 
         <div class="t-meta">
           <van-icon name="orders-o" size="12" />
-          <span>单号 {{ t.orderNo || t.orderId }} · {{ t.createdAt }}</span>
+          <span>单号 {{ t.orderNo || t.orderId }} · {{ formatDateTime(t.createdAt) }}</span>
         </div>
 
         <div class="t-reply" v-if="t.merchantReply">
@@ -46,6 +46,7 @@
 import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast } from 'vant';
+import { formatDateTime } from '@waimai/shared';
 import { apiImTickets } from '@/api';
 
 const router = useRouter();

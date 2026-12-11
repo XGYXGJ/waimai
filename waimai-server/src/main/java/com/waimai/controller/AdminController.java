@@ -136,6 +136,12 @@ public class AdminController {
 
     /* ---------- 竞价审核 ---------- */
 
+    @GetMapping("/bid-campaigns")
+    public R<Map<String, Object>> bidCampaigns(@RequestParam(required = false) Integer status,
+                                               @RequestParam(required = false) String keyword) {
+        return R.ok(adminService.bidCampaigns(status, keyword));
+    }
+
     @PutMapping("/bid-campaigns/{id}/audit")
     public R<Void> auditCampaign(@PathVariable Long id, @RequestBody WebDTO.AuditReq req) {
         adminService.auditCampaign(id, req.getPass());

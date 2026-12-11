@@ -31,11 +31,18 @@
           <button
             class="icon-btn pressable"
             type="button"
-            aria-label="个人中心"
-            title="我的"
-            @click="router.push('/me')"
+            :style="{
+              width: 'auto',
+              padding: '0 10px',
+              fontSize: '12px',
+              fontWeight: 600,
+              background: isOnline ? 'rgba(16,185,129,0.14)' : 'rgba(100,116,139,0.14)',
+              color: isOnline ? '#059669' : '#64748b',
+            }"
+            :disabled="togglingOnline"
+            @click="toggleRiderOnline"
           >
-            <van-icon name="user-o" size="15" />
+            {{ togglingOnline ? '切换中…' : isOnline ? '● 接单中' : '○ 休息中' }}
           </button>
         </div>
       </div>
@@ -54,7 +61,7 @@
 
     <van-pull-refresh v-model="refreshing" @refresh="load">
       <div class="order-grid">
-        <article class="order-card pressable" v-for="o in orders" :key="o.orderId">
+        <article class="order-card" v-for="o in orders" :key="o.orderId">
           <div class="card-head">
             <div class="shop">
               <span class="pickup-tag">取</span>
@@ -138,6 +145,8 @@
               type="primary"
               color="var(--rider-primary)"
               round
+              :loading="grabbingId === o.orderId"
+              :disabled="grabbingId !== null"
               @click="grab(o.orderId)"
             >
               立即抢单
@@ -159,7 +168,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast } from 'vant';
-import { apiHall, apiGrab, apiReportLocation } from '@/api';
+import { apiHall, apiGrab, apiReportLocation, apiRiderInfo, apiSetOnline } from '@/api';
 import {
   formatDistance,
   formatDateTime,
@@ -180,6 +189,32 @@ const loadFailed = ref(false);
 const failMsg = ref('加载失败');
 const savedLoc = ref(getSavedLocation());
 const expandedRemarks = ref<Record<number, boolean>>({});
+const grabbingId = ref<number | null>(null);
+const workStatus = ref<number>(1);
+const togglingOnline = ref(false);
+const isOnline = computed(() => workStatus.value >= 1);
+
+async function loadRiderStatus() {
+  try {
+    const info: any = await apiRiderInfo();
+    workStatus.value = Number(info?.workStatus ?? 0);
+  } catch { /* ignore */ }
+}
+
+async function toggleRiderOnline() {
+  if (togglingOnline.value) return;
+  const target = !isOnline.value;
+  togglingOnline.value = true;
+  try {
+    await apiSetOnline(target);
+    showToast(target ? '已上线，可正常抢单' : '已切换为休息中');
+  } catch (e: any) {
+    showToast(e?.message || '切换失败');
+  } finally {
+    await loadRiderStatus();
+    togglingOnline.value = false;
+  }
+}
 
 const locationText = computed(() => {
   if (locating.value) return '正在获取当前位置…';
@@ -210,6 +245,8 @@ function goLocation() {
 }
 
 async function grab(id: number) {
+  if (grabbingId.value !== null) return;
+  grabbingId.value = id;
   try {
     await apiGrab(id);
     showToast('抢单成功');
@@ -217,6 +254,8 @@ async function grab(id: number) {
   } catch (e: any) {
     showToast(e.message || '抢单失败');
     load();
+  } finally {
+    grabbingId.value = null;
   }
 }
 
@@ -306,6 +345,7 @@ async function load() {
 }
 
 onMounted(async () => {
+  loadRiderStatus();
   await load();
   syncInitialLocation();
 });

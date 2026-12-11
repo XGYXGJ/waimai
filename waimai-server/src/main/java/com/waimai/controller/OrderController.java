@@ -63,9 +63,10 @@ public class OrderController {
     @RequireRole("MERCHANT")
     @GetMapping("/merchant")
     public R<Map<String, Object>> merchantOrders(@RequestParam(required = false) String status,
+                                                 @RequestParam(required = false) String keyword,
                                                  @RequestParam(defaultValue = "1") int page,
                                                  @RequestParam(defaultValue = "10") int size) {
-        return R.ok(orderService.merchantOrders(UserContext.userId(), status, page, size));
+        return R.ok(orderService.merchantOrders(UserContext.userId(), status, keyword, page, size));
     }
 
     @RequireRole("MERCHANT")

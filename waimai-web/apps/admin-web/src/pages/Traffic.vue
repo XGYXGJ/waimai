@@ -325,7 +325,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import { useRoute } from 'vue-router';
 import * as echarts from 'echarts';
 import { ElMessage } from 'element-plus';
@@ -379,9 +379,7 @@ function fmtPct(v: any) {
 
 function funnelWidth(uv: number, idx: number) {
   const base = Math.max(
-    Number(funnel.value[0]?.uv || 0),
-    Number(funnel.value[1]?.uv || 0),
-    Number(funnel.value[3]?.uv || 0),
+    ...funnel.value.map((item) => Number(item?.uv || 0)),
     1
   );
   if (uv <= 0) return idx === 0 ? 4 : 0;
@@ -483,6 +481,18 @@ async function load() {
     loading.value = false;
   }
 }
+
+watch(
+  () => route.query.merchantId,
+  (val) => {
+    const nextMid = val ? Number(val) : undefined;
+    const normalized = nextMid && Number.isFinite(nextMid) ? nextMid : undefined;
+    if (normalized !== selectedMerchantId.value) {
+      selectedMerchantId.value = normalized;
+      load();
+    }
+  },
+);
 
 onMounted(() => {
   load();

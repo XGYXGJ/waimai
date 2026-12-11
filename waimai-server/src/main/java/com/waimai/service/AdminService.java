@@ -852,6 +852,38 @@ public class AdminService {
 
     /* ---------- 竞价审核 ---------- */
 
+    public Map<String, Object> bidCampaigns(Integer status, String keyword) {
+        QueryWrapper<BidCampaign> qw = new QueryWrapper<BidCampaign>()
+                .eq(status != null, "status", status)
+                .like(keyword != null && !keyword.isBlank(), "keyword", keyword == null ? "" : keyword.trim())
+                .orderByDesc("created_at");
+        List<BidCampaign> list = bidCampaignMapper.selectList(qw);
+        Set<Long> mids = list.stream().map(BidCampaign::getMerchantId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, String> shopMap = new HashMap<>();
+        if (!mids.isEmpty()) {
+            for (Merchant m : merchantMapper.selectBatchIds(mids)) {
+                shopMap.put(m.getId(), m.getShopName());
+            }
+        }
+        List<Map<String, Object>> records = new ArrayList<>();
+        for (BidCampaign c : list) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", c.getId());
+            row.put("merchantId", c.getMerchantId());
+            row.put("shopName", shopMap.getOrDefault(c.getMerchantId(), "商户 #" + c.getMerchantId()));
+            row.put("keyword", c.getKeyword());
+            row.put("bid", c.getBid());
+            row.put("dailyBudget", c.getDailyBudget());
+            row.put("todaySpent", c.getTodaySpent());
+            row.put("startDate", c.getStartDate());
+            row.put("endDate", c.getEndDate());
+            row.put("status", c.getStatus());
+            row.put("createdAt", c.getCreatedAt());
+            records.add(row);
+        }
+        return Map.of("records", records, "total", records.size());
+    }
+
     public void auditCampaign(Long id, boolean pass) {
         BidCampaign c = bidCampaignMapper.selectById(id);
         if (c == null) throw new BizException("投放计划不存在");

@@ -29,7 +29,8 @@
           <div class="shop-rate">
             <span class="shop-score">{{ Number(merchant.rating || 4.6).toFixed(1) }}分</span>
             <span class="shop-amber-pill">月售 {{ merchant.monthlySales || 0 }}</span>
-            <span class="shop-hours">{{ merchant.businessHours || '营业中' }}</span>
+            <span v-if="merchant.openStatus !== 1" class="shop-hours" style="color:#ff3b30;font-weight:600;">休息中 · 暂不接单</span>
+            <span v-else class="shop-hours">{{ merchant.businessHours || '营业中' }}</span>
           </div>
           <div class="shop-ship">
             <span>起送 ¥{{ Number(merchant.minOrderAmount || 0).toFixed(2) }}</span>
@@ -45,9 +46,15 @@
               <van-icon name="fire-o" size="11" />
               {{ tag }}
             </span>
-            <span class="shop-coupon-tag" v-for="c in shopCoupons.slice(0, 3)" :key="c.couponId || c.id">
+            <span
+              class="shop-coupon-tag"
+              v-for="c in shopCoupons.slice(0, 3)"
+              :key="c.couponId || c.id"
+              style="cursor:pointer;"
+              @click="couponSheetVisible = true"
+            >
               <van-icon name="coupon-o" size="11" />
-              {{ couponTagText(c) }}
+              {{ couponTagText(c) }} · 领券
             </span>
           </div>
         </div>
@@ -203,6 +210,36 @@
       </div>
     </van-popup>
 
+    <!-- 进店领券 Sheet -->
+    <van-popup v-model:show="couponSheetVisible" position="bottom" round :style="{ padding: '16px 16px 24px', maxHeight: '60vh' }">
+      <div style="font-size:16px;font-weight:700;text-align:center;margin-bottom:12px;">本店专属优惠券</div>
+      <div v-if="!shopCoupons.length" style="text-align:center;color:#999;padding:24px 0;">暂无可领优惠券</div>
+      <div v-else style="display:flex;flex-direction:column;gap:10px;max-height:44vh;overflow-y:auto;">
+        <div
+          v-for="c in shopCoupons"
+          :key="c.couponId || c.id"
+          style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-radius:12px;background:#fff7f3;border:1px solid rgba(255,96,52,0.18);"
+        >
+          <div>
+            <div style="font-size:15px;font-weight:700;color:var(--wm-primary);">{{ couponTagText(c) }}</div>
+            <div style="font-size:12px;color:#666;margin-top:3px;">{{ c.name || '店铺通用券' }}</div>
+          </div>
+          <van-button
+            size="small"
+            round
+            type="primary"
+            color="var(--wm-primary)"
+            :plain="claimedIds.has(Number(c.couponId || c.id))"
+            :loading="claimingId === Number(c.couponId || c.id)"
+            :disabled="claimedIds.has(Number(c.couponId || c.id))"
+            @click="claimShopCoupon(c)"
+          >
+            {{ claimedIds.has(Number(c.couponId || c.id)) ? '已领取' : '立即领取' }}
+          </van-button>
+        </div>
+      </div>
+    </van-popup>
+
     <!-- 菜品多规格选择弹窗 -->
     <van-popup v-model:show="specPopupVisible" position="bottom" round :style="{ padding: '18px 16px 24px' }">
       <div v-if="specDish">
@@ -248,10 +285,10 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { showToast } from 'vant';
+import { showToast, showConfirmDialog } from 'vant';
 import {
-  apiMerchantDetail, apiCartAdd, apiCartUpdate, apiCartList, apiMerchantReviews,
-  apiToggleFavorite, apiToggleDishFavorite, apiFavoriteStatus,
+  apiMerchantDetail, apiCartAdd, apiCartUpdate, apiCartList, apiCartClear, apiMerchantReviews,
+  apiToggleFavorite, apiToggleDishFavorite, apiFavoriteStatus, apiReceiveCoupon,
 } from '@/api';
 import type { Dish } from '@waimai/shared';
 import { normalizeSource, rememberShopSource, trackTrafficEvent } from '@/utils/traffic';
@@ -263,6 +300,28 @@ const entrySource = normalizeSource(route.query.source);
 
 const merchant = ref<any>({});
 const shopCoupons = ref<any[]>([]);
+const couponSheetVisible = ref(false);
+const claimingId = ref<number | null>(null);
+const claimedIds = ref<Set<number>>(new Set());
+
+async function claimShopCoupon(c: any) {
+  const cid = Number(c.couponId || c.id);
+  if (!cid || claimingId.value === cid) return;
+  claimingId.value = cid;
+  try {
+    await apiReceiveCoupon(cid);
+    claimedIds.value = new Set([...claimedIds.value, cid]);
+    showToast('领券成功，下单时自动抵扣');
+  } catch (e: any) {
+    const msg = e?.message || '领取失败';
+    if (msg.includes('已领') || msg.includes('限领')) {
+      claimedIds.value = new Set([...claimedIds.value, cid]);
+    }
+    showToast(msg);
+  } finally {
+    claimingId.value = null;
+  }
+}
 const dishCategories = ref<any[]>([]);
 const activeCatId = ref<number | null>(null);
 const dishes = ref<Dish[]>([]);
@@ -532,13 +591,23 @@ async function changeCartRecordQty(it: any, v: number) {
 }
 
 async function clearShopCart() {
-  for (const it of [...cartRecords.value]) {
-    try {
-      await apiCartUpdate(Number(it.dishId), 0, it.specText || undefined);
-    } catch { /* ignore */ }
+  try {
+    await showConfirmDialog({ title: '清空购物车', message: '确定清空当前店铺已选的全部商品吗？' });
+  } catch {
+    return;
+  }
+  try {
+    await apiCartClear(merchantId);
+  } catch {
+    for (const it of [...cartRecords.value]) {
+      try {
+        await apiCartUpdate(Number(it.dishId), 0, it.specText || undefined);
+      } catch { /* ignore */ }
+    }
   }
   cartSheetVisible.value = false;
   await loadCart();
+  showToast('已清空本店购物车');
 }
 
 /** 把当前店铺的购物车同步进页面（各店购物车完全独立，同菜多规格按菜品累加展示数量） */

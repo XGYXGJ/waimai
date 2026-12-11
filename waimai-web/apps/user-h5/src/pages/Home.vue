@@ -135,7 +135,7 @@
                 class="quick-add pressable"
                 type="button"
                 aria-label="加入购物车"
-                @click.stop="quickAdd(r.dishId, r.dishName)"
+                @click.stop="quickAdd(r.dishId, r.dishName, r.merchantId, 'RECOMMEND', r.specsJson)"
               >
                 <van-icon name="plus" size="12" />
               </button>
@@ -342,7 +342,7 @@
           :disabled="selectedPref.size === 0"
           @click="submitPreference"
         >完成设置</van-button>
-        <van-button block plain round class="pref-skip" @click="showPreference = false">
+        <van-button block plain round class="pref-skip" @click="skipPreference">
           暂不设置
         </van-button>
       </div>
@@ -569,10 +569,18 @@ function selectSort(key: string) {
   loadMerchants();
 }
 
+function skipPreference() {
+  sessionStorage.setItem('wm_pref_skip', '1');
+  showPreference.value = false;
+}
+
 function goSearch() {
-  if (keyword.value.trim()) {
-    apiSaveSearch(keyword.value.trim());
-    router.push({ path: '/search', query: { keyword: keyword.value.trim() } });
+  const k = keyword.value.trim();
+  if (k) {
+    apiSaveSearch(k);
+    router.push({ path: '/search', query: { keyword: k } });
+  } else {
+    router.push('/search');
   }
 }
 
@@ -726,9 +734,9 @@ onMounted(() => {
   } else {
     locate(false);
   }
-  if (!localStorage.getItem('wm_pref_done')) {
+  if (!localStorage.getItem('wm_pref_done') && !sessionStorage.getItem('wm_pref_skip')) {
     setTimeout(() => {
-      if (!localStorage.getItem('wm_pref_done') && recommends.value.length > 0) {
+      if (!localStorage.getItem('wm_pref_done') && !sessionStorage.getItem('wm_pref_skip') && recommends.value.length > 0) {
         showPreference.value = true;
       }
     }, 1500);

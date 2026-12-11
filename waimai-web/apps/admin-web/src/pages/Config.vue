@@ -88,28 +88,24 @@
         </div>
       </template>
       <el-alert type="info" :closable="false" style="margin-bottom: 16px"
-        title="此处配置高德地图 Key、推荐算法权重等核心参数，保存后即时生效，无需重启。" />
-      <el-alert type="warning" :closable="false" style="margin-bottom: 16px"
-        title="AI 大模型相关配置（ai.llm.*）已迁移到「AI 模型」页面，支持多模型录入、启停与优先级降级；此处对它们已不再生效。" />
-      <el-alert type="success" :closable="false" style="margin-bottom: 16px"
-        title="配送计价（delivery.*）与平台抽成（commission.*）：起步费 + 超里程费用共同决定配送费；抽成比例用于结算平台/商家/骑手收入。改完即时生效，历史订单按当时快照结算不受影响。" />
+        title="此处配置高德地图 Key、推荐算法权重、配送计价（delivery.*）与平台抽成（commission.*），保存后即时生效。AI 大模型配置已迁至「AI 模型」页并已在此处自动隐藏。" />
 
-      <el-table :data="configs">
+      <el-table :data="visibleConfigs" v-loading="loadingConfigs">
         <el-table-column prop="configKey" label="配置项" width="220" />
         <el-table-column prop="description" label="说明" width="260" />
         <el-table-column label="值">
           <template #default="{ row }">
             <el-input
               v-model="row.configValue"
-              :type="/api_key|secret|security_code|password/i.test(row.configKey) ? 'password' : 'text'"
-              show-password
+              :type="isSecretKey(row.configKey) ? 'password' : 'text'"
+              :show-password="isSecretKey(row.configKey)"
               placeholder="请输入值"
             />
           </template>
         </el-table-column>
         <el-table-column label="操作" width="100">
           <template #default="{ row }">
-            <el-button size="small" type="primary" @click="save(row)">保存</el-button>
+            <el-button size="small" type="primary" :loading="savingKey === row.configKey" @click="save(row)">保存</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -118,18 +114,28 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { ElMessage } from 'element-plus';
 import { apiCaptcha } from '@waimai/shared';
 import { apiConfigs, apiUpdateConfig, apiStorageStatus, apiStorageSyncLocal } from '@/api';
 
 const configs = ref<any[]>([]);
+const loadingConfigs = ref(false);
+const savingKey = ref('');
 const storage = ref<any>({});
 const syncing = ref(false);
 const captchaEnabled = ref(true);
 const captchaType = ref<'math' | 'char'>('math');
 const savingCaptcha = ref(false);
 const captchaPreviewImg = ref('');
+
+const visibleConfigs = computed(() =>
+  configs.value.filter((c) => !/^(ai\.llm\.|llm\.)/i.test(String(c.configKey || ''))),
+);
+
+function isSecretKey(key?: string) {
+  return /api_key|secret|security_code|password/i.test(String(key || ''));
+}
 
 async function refreshCaptchaPreview() {
   try {
@@ -206,6 +212,7 @@ async function syncLocalToOss() {
 }
 
 async function save(row: any) {
+  savingKey.value = row.configKey;
   try {
     await apiUpdateConfig(row.configKey, row.configValue || '');
     syncCaptchaStateFromConfigs();
@@ -214,16 +221,23 @@ async function save(row: any) {
     }
     ElMessage.success('保存成功');
   } catch (e: any) {
-    ElMessage.error(e.message);
+    ElMessage.error(e?.message || '保存失败');
+  } finally {
+    savingKey.value = '';
   }
 }
 
 onMounted(async () => {
   loadStorage();
+  loadingConfigs.value = true;
   try {
     configs.value = (await apiConfigs()) as any[];
     syncCaptchaStateFromConfigs();
-  } catch {}
+  } catch (e: any) {
+    ElMessage.error(e?.message || '加载系统参数失败');
+  } finally {
+    loadingConfigs.value = false;
+  }
   refreshCaptchaPreview();
 });
 </script>

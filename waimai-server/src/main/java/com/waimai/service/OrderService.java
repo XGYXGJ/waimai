@@ -665,10 +665,27 @@ public class OrderService {
     }
 
     public Map<String, Object> merchantOrders(Long merchantUserId, String status, int page, int size) {
+        return merchantOrders(merchantUserId, status, null, page, size);
+    }
+
+    public Map<String, Object> merchantOrders(Long merchantUserId, String status, String keyword, int page, int size) {
         Merchant m = merchantOfUser(merchantUserId);
-        QueryWrapper<Orders> qw = new QueryWrapper<Orders>().eq("merchant_id", m.getId())
-                .eq(status != null && !status.isBlank(), "status", status)
-                .orderByDesc("created_at");
+        QueryWrapper<Orders> qw = new QueryWrapper<Orders>().eq("merchant_id", m.getId());
+        if (status != null && !status.isBlank()) {
+            String s = status.trim();
+            if (s.contains(",")) {
+                List<String> list = Arrays.stream(s.split(","))
+                        .map(String::trim).filter(x -> !x.isEmpty()).toList();
+                if (!list.isEmpty()) qw.in("status", list);
+            } else {
+                qw.eq("status", s);
+            }
+        }
+        if (keyword != null && !keyword.isBlank()) {
+            String kw = keyword.trim();
+            qw.and(w -> w.like("order_no", kw).or().like("remark", kw).or().like("address_snapshot", kw));
+        }
+        qw.orderByDesc("created_at");
         return pageWithDetail(qw, page, size);
     }
 
@@ -714,6 +731,7 @@ public class OrderService {
 
         Map<String, Object> vo = toVo(order);
         vo.put("items", orderItemMapper.selectList(new QueryWrapper<OrderItem>().eq("order_id", orderId)));
+        vo.put("reviewed", reviewMapper.selectCount(new QueryWrapper<Review>().eq("order_id", orderId)) > 0);
         vo.put("statusLogs", statusLogMapper.selectList(
                 new QueryWrapper<OrderStatusLog>().eq("order_id", orderId).orderByAsc("created_at")));
         Merchant m = merchantMapper.selectById(order.getMerchantId());

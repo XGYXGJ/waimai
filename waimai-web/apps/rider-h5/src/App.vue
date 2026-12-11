@@ -56,8 +56,9 @@ function ensureWs() {
   if (!ws) {
     ws = new WsClient();
     ws.connect();
-    ws.on('IM_MESSAGE', () => {
+    ws.on('IM_MESSAGE', (payload) => {
       refreshUnread();
+      window.dispatchEvent(new CustomEvent('waimai:rider-ws', { detail: { type: 'IM_MESSAGE', payload } }));
       if (!route.path.startsWith('/chat') && route.path !== '/messages') {
         showToast({ message: '收到新的顾客/商家消息', position: 'top' });
       }
@@ -66,14 +67,19 @@ function ensureWs() {
   refreshUnread();
 }
 
+function onUnreadRefresh() {
+  refreshUnread();
+}
+
 watch(() => route.fullPath, ensureWs, { immediate: true });
 
 onMounted(() => {
-  ensureWs();
+  window.addEventListener('waimai:im-unread-refresh', onUnreadRefresh);
   timer = window.setInterval(refreshUnread, 15000);
 });
 
 onUnmounted(() => {
+  window.removeEventListener('waimai:im-unread-refresh', onUnreadRefresh);
   if (timer) clearInterval(timer);
   ws?.close();
 });

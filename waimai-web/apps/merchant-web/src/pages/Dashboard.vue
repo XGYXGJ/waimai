@@ -17,33 +17,55 @@
     <el-card class="orders-card">
       <template #header>
         <div class="card-hd">
-          <span>今日待处理订单</span>
-          <el-tag v-if="pendingOrders.length" type="warning" size="small">
-            {{ pendingOrders.length }} 笔待处理
-          </el-tag>
-          <el-tag v-else type="info" size="small">全部已处理</el-tag>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span>今日待处理订单</span>
+            <el-tag v-if="pendingOrders.length" type="warning" size="small">
+              {{ pendingOrders.length }} 笔待处理
+            </el-tag>
+            <el-tag v-else type="info" size="small">全部已处理</el-tag>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <el-button size="small" plain :loading="loadingOrders" @click="loadOrders">刷新</el-button>
+            <el-button size="small" type="primary" link @click="$router.push('/orders')">查看全部订单 →</el-button>
+          </div>
         </div>
       </template>
-      <el-table :data="pendingOrders" empty-text="暂无待处理订单">
-        <el-table-column prop="orderNo" label="订单号" min-width="170" />
-        <!-- 后端给的是 addressText（拼好的可读文本）；addressSnapshot 是原始 JSON，
-             直接绑到表格里会把整段 JSON 显示出来 -->
-        <el-table-column prop="addressText" label="配送地址" min-width="200" show-overflow-tooltip />
-        <el-table-column label="实付金额" width="110">
+      <el-table :data="pendingOrders" v-loading="loadingOrders" empty-text="暂无待处理订单">
+        <el-table-column prop="orderNo" label="订单号" width="165" />
+        <el-table-column label="所点菜品与规格" min-width="200">
+          <template #default="{ row }">
+            <div v-if="(row.items || []).length" style="display:flex;flex-direction:column;gap:2px;">
+              <div v-for="(it, idx) in row.items" :key="idx" style="font-size:12.5px;">
+                {{ it.dishName || it.name }}
+                <el-tag v-if="it.specText" size="small" type="warning" effect="plain" style="margin:0 4px;">{{ it.specText }}</el-tag>
+                <span style="color:#888;">×{{ it.quantity }}</span>
+              </div>
+            </div>
+            <span v-else style="color:#999;">—</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="remark" label="备注" width="130" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span v-if="row.remark" style="color:#e67e22;">{{ row.remark }}</span>
+            <span v-else style="color:#bbb;">无</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="addressText" label="配送地址" min-width="160" show-overflow-tooltip />
+        <el-table-column label="实付金额" width="100">
           <template #default="{ row }">
             <span class="amount-text tabular-nums">¥{{ Number(row.payAmount || 0).toFixed(2) }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="status" label="状态" width="110">
+        <el-table-column prop="status" label="状态" width="95">
           <template #default="{ row }">
             <el-tag size="small" :type="statusTagType(row.status)">{{ statusText(row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="190" align="right">
+        <el-table-column label="操作" width="160" align="right">
           <template #default="{ row }">
-            <el-button v-if="row.status === 'PAID'" size="small" type="primary" @click="accept(row.id)">接单</el-button>
-            <el-button v-if="row.status === 'PAID'" size="small" plain @click="reject(row.id)">拒单</el-button>
-            <el-button v-if="row.status === 'ACCEPTED'" size="small" type="success" @click="ready(row.id)">出餐</el-button>
+            <el-button v-if="row.status === 'PAID'" size="small" type="primary" :loading="actingId === row.id" :disabled="actingId !== null" @click="accept(row.id)">接单</el-button>
+            <el-button v-if="row.status === 'PAID'" size="small" type="danger" plain :loading="actingId === row.id" :disabled="actingId !== null" @click="reject(row.id)">拒单</el-button>
+            <el-button v-if="row.status === 'ACCEPTED'" size="small" type="success" :loading="actingId === row.id" :disabled="actingId !== null" @click="ready(row.id)">出餐</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -53,9 +75,8 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { apiDashboard, apiMerchantOrders, apiAcceptOrder, apiRejectOrder, apiReadyOrder } from '@/api';
-import { WsClient } from '@waimai/shared';
 
 const cards = ref([
   { label: '今日营业额', value: '¥0.00', icon: 'Money', color: '#ff6a00', bg: 'rgba(255, 106, 0, 0.1)', highlight: true },
@@ -64,6 +85,8 @@ const cards = ref([
   { label: '店铺评分', value: '-', icon: 'Star', color: '#ff9500', bg: 'rgba(255, 149, 0, 0.12)', highlight: false },
 ]);
 const pendingOrders = ref<any[]>([]);
+const loadingOrders = ref(false);
+const actingId = ref<number | null>(null);
 
 /** 订单状态文案。必须是函数（模板插槽里按 statusText(row.status) 调用）。 */
 function statusText(s?: string): string {
@@ -114,59 +137,93 @@ async function loadDashboard() {
 }
 
 async function loadOrders() {
+  loadingOrders.value = true;
   try {
-    const data: any = await apiMerchantOrders();
-    pendingOrders.value = (data.records || []).filter((o: any) => ['PAID', 'ACCEPTED'].includes(o.status));
-  } catch {
-    // 拉不到就保持空态
+    // 直接按 PAID,ACCEPTED 状态拉取待处理订单（最多 50 笔），彻底避免被最近 10 笔已完成订单截断漏单
+    const data: any = await apiMerchantOrders('PAID,ACCEPTED', 1, 50);
+    pendingOrders.value = data?.records || [];
+  } catch (e: any) {
+    ElMessage.error(e?.message || '待处理订单加载失败');
+  } finally {
+    loadingOrders.value = false;
   }
 }
 
-// 接单/拒单/出餐都可能被服务端拒绝（例如单子已被骑手抢走），
-// 不 catch 的话点击后毫无反应，用户会以为按钮坏了。
 async function accept(id: number) {
+  if (actingId.value !== null) return;
+  actingId.value = id;
   try {
     await apiAcceptOrder(id);
     ElMessage.success('已接单');
+    window.dispatchEvent(new CustomEvent('waimai:merchant-badges'));
   } catch (e: any) {
     ElMessage.error(e?.message || '接单失败');
+  } finally {
+    actingId.value = null;
+    loadOrders();
+    loadDashboard();
   }
-  loadOrders();
-}
-async function reject(id: number) {
-  try {
-    await apiRejectOrder(id, '商家拒单');
-    ElMessage.success('已拒单');
-  } catch (e: any) {
-    ElMessage.error(e?.message || '拒单失败');
-  }
-  loadOrders();
-}
-async function ready(id: number) {
-  try {
-    await apiReadyOrder(id);
-    ElMessage.success('已出餐');
-  } catch (e: any) {
-    ElMessage.error(e?.message || '操作失败');
-  }
-  loadOrders();
 }
 
-let ws: WsClient | null = null;
+async function reject(id: number) {
+  if (actingId.value !== null) return;
+  let reason = '商家拒单';
+  try {
+    const res: any = await ElMessageBox.prompt('请输入拒单原因（确认后将自动全额退款给顾客）', '确认拒单', {
+      confirmButtonText: '确认拒单并退款',
+      cancelButtonText: '取消',
+      inputValue: '菜品售罄或暂无法出餐',
+    });
+    if (res?.value && String(res.value).trim()) reason = String(res.value).trim();
+  } catch {
+    return;
+  }
+  actingId.value = id;
+  try {
+    await apiRejectOrder(id, reason);
+    ElMessage.success('已拒单并退款');
+    window.dispatchEvent(new CustomEvent('waimai:merchant-badges'));
+  } catch (e: any) {
+    ElMessage.error(e?.message || '拒单失败');
+  } finally {
+    actingId.value = null;
+    loadOrders();
+    loadDashboard();
+  }
+}
+
+async function ready(id: number) {
+  if (actingId.value !== null) return;
+  actingId.value = id;
+  try {
+    await apiReadyOrder(id);
+    ElMessage.success('已出餐，等待骑手取餐');
+    window.dispatchEvent(new CustomEvent('waimai:merchant-badges'));
+  } catch (e: any) {
+    ElMessage.error(e?.message || '操作失败');
+  } finally {
+    actingId.value = null;
+    loadOrders();
+  }
+}
+
+function onMerchantWs(ev: Event) {
+  const detail = (ev as CustomEvent)?.detail;
+  if (detail?.type === 'NEW_ORDER' || detail?.type === 'ORDER_STATUS') {
+    loadOrders();
+    loadDashboard();
+  }
+}
+
 onMounted(() => {
   loadDashboard();
   loadOrders();
-  // WebSocket 新订单提醒
-  ws = new WsClient();
-  ws.connect();
-  ws.on('NEW_ORDER', () => {
-    ElMessage.info('您有新的订单！');
-    loadOrders();
-    loadDashboard();
-  });
+  // 复用 App.vue 唯一全局 WS，通过事件同步刷新，彻底避免双重弹窗
+  window.addEventListener('waimai:merchant-ws', onMerchantWs);
 });
-// 不关的话每进一次工作台就多一条活连接 + 一个 30 秒心跳定时器
-onUnmounted(() => ws?.close());
+onUnmounted(() => {
+  window.removeEventListener('waimai:merchant-ws', onMerchantWs);
+});
 </script>
 
 <style scoped>

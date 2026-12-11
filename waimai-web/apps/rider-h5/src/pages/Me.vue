@@ -1,6 +1,6 @@
 <template>
   <div class="me-page">
-    <van-nav-bar title="我的" left-arrow @click-left="goBack" />
+    <van-nav-bar title="我的" />
 
     <!-- 身份卡：Apple Wallet 风格骑手名片 -->
     <div class="id-card">
@@ -25,12 +25,6 @@
     </div>
 
     <van-cell-group inset class="grp">
-      <van-cell title="骑手 ID" :value="String(info?.id ?? '—')" />
-      <van-cell title="当前状态" :value="statusText" />
-      <van-cell title="今日配送" :value="`${info?.todayOrders ?? 0} 单`" />
-    </van-cell-group>
-
-    <van-cell-group inset class="grp">
       <!-- 上下班：不开这个开关，work_status 永远停在默认值 0（休息），
            管理端「骑手上线」那个数就永远是死的 -->
       <van-cell
@@ -48,7 +42,7 @@
           />
         </template>
       </van-cell>
-      <van-cell title="在途订单" :value="`${info?.inFlightOrders ?? 0} 单`" />
+      <van-cell title="骑手编号" :value="String(info?.id ?? '—')" />
       <van-cell title="售后工单（只读）" is-link @click="openTickets" />
       <van-cell title="订单沟通" is-link @click="router.push('/messages')" />
       <van-cell title="修改密码" is-link @click="openPwdSheet" />
@@ -75,11 +69,11 @@
     <van-action-sheet v-model:show="tickets" title="与我相关的售后工单" cancel-text="关闭">
       <div class="ticket-sheet">
         <div v-if="!list.length" class="t-empty">暂无工单</div>
-        <div v-for="t in list" :key="t.id" class="t-item">
+        <div v-for="t in list" :key="t.id" class="t-item" style="cursor:pointer;" @click="tickets = false; router.push(`/chat/${t.orderId}`)">
           <div class="t-head">
             <span>{{ t.typeText }}</span>
             <span class="t-amt">¥{{ t.amount }}</span>
-            <van-tag :type="t.status === 'APPROVED' ? 'success' : 'primary'" size="small">
+            <van-tag :type="t.status === 'APPROVED' ? 'success' : t.status === 'REJECTED' || t.status === 'CLOSED' ? 'danger' : 'primary'" size="small">
               {{ t.statusText }}
             </van-tag>
           </div>

@@ -44,7 +44,7 @@
         <div class="remember-row">
           <el-checkbox v-model="remember">30 天免登录</el-checkbox>
         </div>
-        <el-button type="primary" size="large" class="submit-btn" @click="login">登录</el-button>
+        <el-button type="primary" size="large" class="submit-btn" :loading="submitting" @click="login">登录</el-button>
       </el-form>
     </div>
   </div>
@@ -68,8 +68,12 @@ const captchaType = ref('math');
 const captchaId = ref('');
 const captchaCode = ref('');
 const captchaImage = ref('');
+const captchaLoading = ref(false);
+const submitting = ref(false);
 
 async function refreshCaptcha() {
+  if (captchaLoading.value) return;
+  captchaLoading.value = true;
   try {
     const res = await apiCaptcha();
     captchaEnabled.value = !!res?.captchaEnabled;
@@ -77,30 +81,41 @@ async function refreshCaptcha() {
     captchaId.value = res?.captchaId || '';
     captchaImage.value = res?.image || '';
     captchaCode.value = '';
-  } catch {}
+  } catch {
+  } finally {
+    captchaLoading.value = false;
+  }
 }
 
 onMounted(refreshCaptcha);
 
 async function login() {
+  if (submitting.value) return;
+  if (!phone.value.trim() || !password.value) {
+    ElMessage.warning('请输入管理员手机号和密码');
+    return;
+  }
   if (captchaEnabled.value && !captchaCode.value.trim()) {
     ElMessage.warning('请输入图形验证码');
     return;
   }
+  submitting.value = true;
   try {
     const res = await apiLogin(
-      phone.value,
+      phone.value.trim(),
       password.value,
       remember.value,
       captchaEnabled.value ? captchaId.value : undefined,
-      captchaEnabled.value ? captchaCode.value : undefined
+      captchaEnabled.value ? captchaCode.value.trim() : undefined
     );
     setAuth(res.accessToken, res.refreshToken);
     ElMessage.success('登录成功');
     router.replace('/');
   } catch (e: any) {
-    ElMessage.error(e.message);
+    ElMessage.error(e?.message || '登录失败');
     await refreshCaptcha();
+  } finally {
+    submitting.value = false;
   }
 }
 </script>

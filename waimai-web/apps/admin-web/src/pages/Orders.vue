@@ -149,6 +149,7 @@
                   v-if="canRefund(row.status)"
                   size="small"
                   type="danger"
+                  :loading="refundingId === row.id"
                   @click.stop="refund(row)"
                 >
                   退款
@@ -261,6 +262,7 @@
               v-if="canRefund(detail.order.status)"
               type="danger"
               size="small"
+              :loading="refundingId === detail.order.id"
               @click="refund(detail.order)"
             >
               强制退款
@@ -384,6 +386,7 @@ const pageSize = computed(() => (viewMode.value === 'merchant' ? 40 : 15));
 
 const loading = ref(false);
 const exporting = ref(false);
+const refundingId = ref<number | null>(null);
 const total = ref(0);
 const records = ref<any[]>([]);
 const groups = ref<any[]>([]);
@@ -559,11 +562,17 @@ async function openDetail(row: any) {
 }
 
 async function refund(row: any) {
+  const amtText = row.payAmount != null ? `，实付金额 ¥${money(row.payAmount)}` : '';
   try {
-    await ElMessageBox.confirm(`确认对订单 ${row.orderNo || row.id} 执行退款？`, '退款确认', { type: 'warning' });
+    await ElMessageBox.confirm(
+      `确认对订单 ${row.orderNo || row.id}${amtText} 执行平台强制退款吗？退款后金额将原路退回用户且操作不可撤销。`,
+      '强制退款确认',
+      { type: 'warning', confirmButtonText: '确认退款', cancelButtonText: '取消' },
+    );
   } catch {
     return;
   }
+  refundingId.value = row.id;
   try {
     await apiRefund(row.id);
     ElMessage.success('已退款');
@@ -573,6 +582,8 @@ async function refund(row: any) {
     }
   } catch (e: any) {
     ElMessage.error(e?.message || '退款失败');
+  } finally {
+    refundingId.value = null;
   }
 }
 

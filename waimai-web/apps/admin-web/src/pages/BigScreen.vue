@@ -11,7 +11,7 @@
         <el-button size="small" plain @click="toggleFullscreen">
           {{ isFullscreen ? '退出全屏' : '全屏展示' }}
         </el-button>
-        <el-button size="small" type="info" plain @click="$router.push('/')">返回控制台</el-button>
+        <el-button size="small" type="info" plain @click="backToConsole">返回控制台</el-button>
       </div>
     </header>
 
@@ -57,8 +57,11 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, nextTick } from 'vue';
+import { useRouter } from 'vue-router';
 import * as echarts from 'echarts';
 import { apiDashboard, apiRecommendSourceStats, apiRecommendFunnel } from '@/api';
+
+const router = useRouter();
 
 const nowText = ref('');
 const loading = ref(false);
@@ -99,6 +102,15 @@ function toggleFullscreen() {
   } else {
     document.exitFullscreen?.().catch(() => {});
   }
+}
+
+async function backToConsole() {
+  if (document.fullscreenElement) {
+    try {
+      await document.exitFullscreen();
+    } catch {}
+  }
+  router.push('/');
 }
 
 function onFsChange() {

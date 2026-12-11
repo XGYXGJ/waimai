@@ -1,6 +1,12 @@
 <template>
   <div class="coupons-page">
-    <van-nav-bar title="我的优惠券" left-arrow @click-left="$router.back()" />
+    <van-nav-bar
+      title="我的优惠券"
+      left-arrow
+      right-text="领券大厅"
+      @click-left="$router.back()"
+      @click-right="$router.push('/coupon-hall')"
+    />
 
     <van-tabs v-model:active="active">
       <van-tab title="未使用" name="0" />
@@ -36,9 +42,19 @@
               <van-icon name="clock-o" size="12" />已过期
             </span>
           </div>
-          <div class="coupon-time">
-            <van-icon name="clock-o" size="12" />
-            <span>有效期至 {{ c.endTime }}</span>
+          <div class="coupon-time" style="justify-content:space-between;width:100%;">
+            <span style="display:inline-flex;align-items:center;gap:4px;">
+              <van-icon name="clock-o" size="12" />
+              <span>有效期至 {{ formatDateTime(c.endTime) }}</span>
+            </span>
+            <van-button
+              v-if="active === '0'"
+              size="mini"
+              round
+              type="primary"
+              color="var(--wm-primary)"
+              @click="useCouponNow(c)"
+            >去使用</van-button>
           </div>
         </div>
       </article>
@@ -50,10 +66,18 @@
 
 <script setup lang="ts">
 import { ref, watch, onMounted } from 'vue';
+import { useRouter } from 'vue-router';
+import { formatDateTime } from '@waimai/shared';
 import { apiMyCoupons } from '@/api';
 
+const router = useRouter();
 const active = ref('0');
 const coupons = ref<any[]>([]);
+
+function useCouponNow(c: any) {
+  if (c.merchantId) router.push(`/merchant/${c.merchantId}`);
+  else router.push('/');
+}
 
 async function load() {
   try {

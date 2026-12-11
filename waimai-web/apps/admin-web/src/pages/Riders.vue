@@ -78,8 +78,8 @@
           <template #default="{ row }">
             <el-button size="small" plain @click.stop="openDetail(row)">详情</el-button>
             <template v-if="row.auditStatus === 0">
-              <el-button size="small" type="primary" @click.stop="audit(row, true)">通过</el-button>
-              <el-button size="small" type="danger" @click.stop="audit(row, false)">驳回</el-button>
+              <el-button size="small" type="primary" :loading="actingId === row.id" @click.stop="audit(row, true)">通过</el-button>
+              <el-button size="small" type="danger" :loading="actingId === row.id" @click.stop="audit(row, false)">驳回</el-button>
             </template>
           </template>
         </el-table-column>
@@ -125,15 +125,25 @@
                 手机 {{ detail.rider.phone || '—' }} · {{ detail.rider.vehicle || '电动车' }} · 加入于 {{ fmtTime(detail.rider.createdAt) }}
               </div>
             </div>
-            <el-button
-              v-if="detail.rider.userId"
-              size="small"
-              :type="detail.rider.accountStatus === 1 ? 'danger' : 'success'"
-              plain
-              @click="toggleAccount"
-            >
-              {{ detail.rider.accountStatus === 1 ? '封禁账号' : '解封账号' }}
-            </el-button>
+            <div style="display: flex; flex-direction: column; gap: 6px; flex-shrink: 0">
+              <template v-if="detail.rider.auditStatus === 0">
+                <el-button size="small" type="primary" :loading="actingId === detail.rider.id" @click="audit(detail.rider, true)">
+                  审核通过
+                </el-button>
+                <el-button size="small" type="danger" :loading="actingId === detail.rider.id" @click="audit(detail.rider, false)">
+                  驳回入驻
+                </el-button>
+              </template>
+              <el-button
+                v-if="detail.rider.userId"
+                size="small"
+                :type="detail.rider.accountStatus === 1 ? 'danger' : 'success'"
+                plain
+                @click="toggleAccount"
+              >
+                {{ detail.rider.accountStatus === 1 ? '封禁账号' : '解封账号' }}
+              </el-button>
+            </div>
           </div>
 
           <div class="mini-kpi-grid">
@@ -190,7 +200,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { apiRiders, apiAuditRider, apiRiderDetail, apiUserStatus } from '@/api';
 
 const activeTab = ref('all');
@@ -201,6 +211,7 @@ const total = ref(0);
 const page = ref(1);
 const size = ref(10);
 const loading = ref(false);
+const actingId = ref<number | null>(null);
 
 const drawerVisible = ref(false);
 const detailLoading = ref(false);
@@ -248,12 +259,39 @@ function statusTag(s?: string): any {
 }
 
 async function audit(row: any, pass: boolean) {
+  let remark = '';
   try {
-    await apiAuditRider(row.id, pass);
-    ElMessage.success('操作成功');
-    load();
+    if (pass) {
+      await ElMessageBox.confirm(`确认审核通过骑手「${row.realName}」的入驻申请吗？`, '审核通过', {
+        type: 'info',
+        confirmButtonText: '确认通过',
+        cancelButtonText: '取消',
+      });
+    } else {
+      const res = await ElMessageBox.prompt(`请输入驳回骑手「${row.realName}」的原因`, '驳回入驻', {
+        inputPlaceholder: '如：身份信息有误 / 资料不完整',
+        inputValue: '资料审核未通过，请完善后重新提交',
+        inputValidator: (v) => (v && v.trim() ? true : '请填写驳回原因'),
+        confirmButtonText: '确认驳回',
+        cancelButtonText: '取消',
+      });
+      remark = (res.value || '').trim();
+    }
+  } catch {
+    return;
+  }
+  actingId.value = row.id;
+  try {
+    await apiAuditRider(row.id, pass, remark);
+    ElMessage.success(pass ? '已审核通过' : '已驳回申请');
+    await load();
+    if (drawerVisible.value && detail.value?.rider?.id === row.id) {
+      detail.value.rider.auditStatus = pass ? 1 : 2;
+    }
   } catch (e: any) {
     ElMessage.error(e?.message || '审核失败');
+  } finally {
+    actingId.value = null;
   }
 }
 
@@ -316,6 +354,17 @@ async function toggleAccount() {
   const r = detail.value?.rider;
   if (!r?.userId) return;
   const next = r.accountStatus === 1 ? 0 : 1;
+  try {
+    await ElMessageBox.confirm(
+      next === 0
+        ? `确认封禁骑手「${r.realName}」的账号吗？封禁后将无法登录和接单。`
+        : `确认解封骑手「${r.realName}」的账号吗？`,
+      next === 0 ? '封禁骑手账号' : '解封骑手账号',
+      { type: next === 0 ? 'warning' : 'info' },
+    );
+  } catch {
+    return;
+  }
   try {
     await apiUserStatus(r.userId, next);
     r.accountStatus = next;

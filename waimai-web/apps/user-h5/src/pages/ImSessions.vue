@@ -335,6 +335,7 @@ async function markAllRead() {
   try {
     await Promise.allSettled([apiImMarkAllRead(), apiReadAll()]);
     sessions.value = sessions.value.map((s) => ({ ...s, unread: 0 }));
+    window.dispatchEvent(new CustomEvent('waimai:im-unread-refresh'));
     showToast('已全部标为已读');
   } catch {
     showToast('操作失败');

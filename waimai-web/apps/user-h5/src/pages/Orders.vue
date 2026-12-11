@@ -1,6 +1,6 @@
 <template>
   <div class="orders-page">
-    <van-nav-bar title="我的订单" left-arrow @click-left="$router.back()" />
+    <van-nav-bar title="我的订单" />
 
     <div class="tabs-shell">
       <van-tabs v-model:active="activeTab">
@@ -8,13 +8,14 @@
       </van-tabs>
     </div>
 
-    <van-list
-      :key="activeTab"
-      v-model:loading="loading"
-      :finished="finished"
-      @load="load"
-      class="order-list"
-    >
+    <van-pull-refresh v-model="refreshing" @refresh="onRefresh">
+      <van-list
+        :key="activeTab"
+        v-model:loading="loading"
+        :finished="finished"
+        @load="load"
+        class="order-list"
+      >
       <article class="order-card" v-for="o in orders" :key="o.id" @click="goDetail(o.id)">
         <div class="order-head">
           <span class="order-no">
@@ -39,6 +40,7 @@
             <van-icon name="location-o" size="13" class="addr-icon" />
             <span class="addr-text">{{ o.addressText || o.address?.detail || '—' }}</span>
           </div>
+          <div class="order-time" v-if="o.createdAt">下单时间：{{ formatDateTime(o.createdAt) }}</div>
         </div>
 
         <div class="order-foot">
@@ -56,13 +58,15 @@
         <van-empty :description="failMsg" />
         <van-button type="primary" round size="small" @click="retry">重新加载</van-button>
       </div>
-    </van-list>
+      </van-list>
+    </van-pull-refresh>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
+import { formatDateTime } from '@waimai/shared';
 import { apiMyOrders } from '@/api';
 
 const router = useRouter();
@@ -80,6 +84,7 @@ const PAGE_SIZE = 10;
 const activeTab = ref('');
 const orders = ref<any[]>([]);
 const loading = ref(false);
+const refreshing = ref(false);
 const finished = ref(false);
 const loadFailed = ref(false);
 const failMsg = ref('加载失败');
@@ -149,7 +154,16 @@ async function load() {
     failMsg.value = e?.message || '加载失败，请检查网络或后端是否启动';
   } finally {
     loading.value = false;
+    refreshing.value = false;
   }
+}
+
+function onRefresh() {
+  loadFailed.value = false;
+  orders.value = [];
+  page.value = 1;
+  finished.value = false;
+  load();
 }
 
 /** 手动重试：重新打开自动加载并从第一页拉 */
@@ -329,6 +343,13 @@ function retry() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.order-time {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--wm-text-4);
+  font-variant-numeric: tabular-nums;
 }
 
 .order-foot {

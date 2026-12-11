@@ -182,33 +182,44 @@ async function uploadLogo(opt: any) {
 }
 
 async function save() {
-  if (!form.value.lng || !form.value.lat) {
-    ElMessage.warning('请选择店铺位置');
+  if (!form.value.shopName?.trim()) {
+    ElMessage.warning('请填写店铺名称');
     return;
+  }
+  const lng = Number(form.value.lng);
+  const lat = Number(form.value.lat);
+  if (!Number.isFinite(lng) || !Number.isFinite(lat) || lng === 0 || lat === 0) {
+    ElMessage.warning('请选择或填写有效的店铺经纬度');
+    return;
+  }
+  // 显式校验满减档位合法性，拒绝静默丢弃误导商家
+  for (let i = 0; i < fullReductionTiers.value.length; i++) {
+    const t = fullReductionTiers.value[i];
+    if (Number(t.threshold) <= 0 || Number(t.reduce) <= 0 || Number(t.reduce) >= Number(t.threshold)) {
+      ElMessage.warning(`第 ${i + 1} 档满减设置不合法：需满足「满额 > 减额 > 0」`);
+      return;
+    }
   }
   try {
     await apiUpdateShop({
-      shopName: form.value.shopName,
+      shopName: form.value.shopName.trim(),
       notice: form.value.notice,
       phone: form.value.phone,
       address: form.value.address,
       logo: form.value.logo,
       categoryId: form.value.categoryId,
-      lng: Number(form.value.lng),
-      lat: Number(form.value.lat),
+      lng,
+      lat,
       businessHours: form.value.businessHours,
       minOrderAmount: form.value.minOrderAmount,
       deliveryRadiusKm: form.value.deliveryRadiusKm,
       packageFee: form.value.packageFee,
-      fullReductionJson: (() => {
-        const clean = fullReductionTiers.value.filter((t) => t.threshold > 0 && t.reduce > 0 && t.reduce < t.threshold);
-        return clean.length ? JSON.stringify(clean) : '';
-      })(),
+      fullReductionJson: fullReductionTiers.value.length ? JSON.stringify(fullReductionTiers.value) : '',
       openStatus: form.value.openStatus,
     });
-    ElMessage.success('保存成功');
+    ElMessage.success('店铺设置已保存生效');
   } catch (e: any) {
-    ElMessage.error(e.message);
+    ElMessage.error(e?.message || '保存失败');
   }
 }
 

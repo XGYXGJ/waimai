@@ -36,15 +36,18 @@
                 {{ myAmount != null ? '改价' : '出价' }}
               </el-button>
             </div>
-            <div style="color: #c0c4cc; font-size: 12px; margin-top: 6px">
+            <div style="color: #909399; font-size: 12px; margin-top: 6px">
               出价（元/周），按自然周结算；改价不改变「先到先得」的时间顺序
+              <span v-if="slotThreshold != null" style="color: #ff6a00; margin-left: 6px">
+                · 当前第 3 名门槛 ¥{{ slotThreshold }}
+              </span>
             </div>
           </el-col>
         </el-row>
       </el-card>
 
       <!-- 实时榜单 -->
-      <el-table :data="board" :row-class-name="rowClass" empty-text="本周暂无商户出价，抢占展示位正当时">
+      <el-table :data="board" v-loading="loading" :row-class-name="rowClass" empty-text="本周暂无商户出价，抢占展示位正当时">
         <el-table-column prop="rank" label="排名" width="80" />
         <el-table-column label="商家" min-width="180">
           <template #default="{ row }">
@@ -70,16 +73,23 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
-import { ElMessage } from 'element-plus';
+import { ref, computed, onMounted } from 'vue';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { apiBidHall, apiBidHallOffer } from '@/api';
 
 const weekKey = ref('');
 const board = ref<any[]>([]);
+const loading = ref(false);
 const myAmount = ref<number | null>(null);
 const myRank = ref<number | null>(null);
 const offerAmount = ref<number | null>(null);
 const submitting = ref(false);
+
+const slotThreshold = computed(() => {
+  if (board.value.length < 3) return null;
+  const third = board.value[2];
+  return third?.amount != null ? Number(third.amount).toFixed(2) : null;
+});
 
 function fmtTime(v: string) {
   return (v || '').replace('T', ' ').slice(0, 16);
@@ -90,6 +100,7 @@ function rowClass({ row }: { row: any }) {
 }
 
 async function load() {
+  loading.value = true;
   try {
     const data: any = await apiBidHall();
     weekKey.value = data.weekKey || '';
@@ -100,7 +111,9 @@ async function load() {
       offerAmount.value = myAmount.value;
     }
   } catch (e: any) {
-    ElMessage.error(e.message);
+    ElMessage.error(e?.message || '加载竞价大厅失败');
+  } finally {
+    loading.value = false;
   }
 }
 
@@ -109,13 +122,23 @@ async function submitOffer() {
     ElMessage.warning('请输入大于 0 的出价金额');
     return;
   }
+  const actionLabel = myAmount.value != null ? '修改本周出价' : '提交本周出价';
+  try {
+    await ElMessageBox.confirm(
+      `确认以 ¥${Number(offerAmount.value).toFixed(2)}/周 ${actionLabel}吗？出价提交后将即时生效并按自然周结算。`,
+      actionLabel,
+      { type: 'warning', confirmButtonText: '确认提交', cancelButtonText: '取消' },
+    );
+  } catch {
+    return;
+  }
   submitting.value = true;
   try {
     await apiBidHallOffer(offerAmount.value);
     ElMessage.success(myAmount.value != null ? '改价成功' : '出价成功');
     await load();
   } catch (e: any) {
-    ElMessage.error(e.message);
+    ElMessage.error(e?.message || '提交失败');
   } finally {
     submitting.value = false;
   }

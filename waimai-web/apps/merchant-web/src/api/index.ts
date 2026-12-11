@@ -41,7 +41,9 @@ export const apiDishes = (categoryId?: number) => get('/merchant/dishes', { cate
 export const apiSaveDish = (data: any) => post('/merchant/dish', data);
 export const apiDishStatus = (id: number, status: number) => post(`/merchant/dish/${id}/status`, null, { params: { status } });
 
-export const apiMerchantOrders = (status?: string, page = 1, size = 10) => get('/order/merchant', { status, page, size });
+export const apiMerchantOrders = (status?: string, page = 1, size = 10, keyword?: string) =>
+  get('/order/merchant', { status, page, size, ...(keyword ? { keyword } : {}) });
+export const apiOrderDetail = (id: number) => get(`/order/${id}`);
 export const apiAcceptOrder = (id: number) => post(`/order/${id}/accept`);
 export const apiRejectOrder = (id: number, reason?: string) => post(`/order/${id}/reject`, null, { params: { reason } });
 export const apiReadyOrder = (id: number) => post(`/order/${id}/ready`);

@@ -373,8 +373,15 @@ public class MerchantService {
                 .map(e -> Map.<String, Object>of("dishName", e.getKey(), "count", e.getValue()))
                 .toList();
 
-        return Map.of("todayGmv", gmv, "todayOrders", today.size(), "pendingOrders", pending,
-                "trend", trend, "hotDishes", hot);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("todayGmv", gmv);
+        out.put("todayOrders", today.size());
+        out.put("pendingOrders", pending);
+        out.put("rating", m.getRating() == null ? 5.0 : m.getRating().doubleValue());
+        out.put("openStatus", m.getOpenStatus());
+        out.put("trend", trend);
+        out.put("hotDishes", hot);
+        return out;
     }
 
     public Merchant merchantOfUser(Long merchantUserId) {

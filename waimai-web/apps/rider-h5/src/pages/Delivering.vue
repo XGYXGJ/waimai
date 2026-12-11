@@ -2,7 +2,7 @@
   <div class="delivering">
     <van-nav-bar title="进行中订单">
       <template #right>
-        <van-icon name="service-o" size="18" @click="router.push('/me')" />
+        <van-icon name="replay" size="18" @click="load" />
       </template>
     </van-nav-bar>
 
@@ -137,6 +137,8 @@
               round
               type="primary"
               color="var(--rider-primary)"
+              :loading="actingId === o.orderId"
+              :disabled="actingId !== null"
               @click="pickup(o.orderId)"
             >
               确认取餐
@@ -147,6 +149,8 @@
               round
               type="success"
               color="var(--rider-primary)"
+              :loading="actingId === o.orderId"
+              :disabled="actingId !== null"
               @click="deliver(o.orderId)"
             >
               确认送达
@@ -156,7 +160,11 @@
       </article>
     </div>
 
-    <van-empty v-if="!orders.length && !loadFailed" description="暂无进行中订单" />
+    <van-empty v-if="!orders.length && !loadFailed" description="暂无进行中订单">
+      <van-button round type="primary" color="var(--rider-primary)" size="small" @click="router.push('/')">
+        去抢单大厅看看
+      </van-button>
+    </van-empty>
 
     <div v-if="loadFailed" class="load-failed">
       <van-empty :description="failMsg" />
@@ -168,13 +176,14 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
-import { showToast } from 'vant';
+import { showToast, showConfirmDialog } from 'vant';
 import { apiDeliveries, apiPickup, apiDeliver, apiRiderInfo } from '@/api';
 import { formatDistance, formatMoney, getSavedLocation, locationLabel } from '@waimai/shared';
 
 const router = useRouter();
 const orders = ref<any[]>([]);
 const riderInfo = ref<any>(null);
+const actingId = ref<number | null>(null);
 const loadFailed = ref(false);
 const failMsg = ref('加载失败');
 const collapsedMap = ref<Record<number, boolean>>({});
@@ -212,22 +221,39 @@ function statusText(s?: string): string {
 }
 
 async function pickup(id: number) {
+  if (actingId.value !== null) return;
+  actingId.value = id;
   try {
     await apiPickup(id);
     showToast('已取餐，开始配送');
-    load();
+    await load();
   } catch (e: any) {
-    showToast(e.message);
+    showToast(e.message || '操作失败');
+  } finally {
+    actingId.value = null;
   }
 }
 
 async function deliver(id: number) {
+  if (actingId.value !== null) return;
+  try {
+    await showConfirmDialog({
+      title: '确认送达',
+      message: '请确认餐品已交到顾客手中或已按备注放置，送达后不可撤回。',
+      confirmButtonText: '确认已送达',
+    });
+  } catch {
+    return;
+  }
+  actingId.value = id;
   try {
     await apiDeliver(id);
     showToast('已确认送达');
-    load();
+    await load();
   } catch (e: any) {
-    showToast(e.message);
+    showToast(e.message || '操作失败');
+  } finally {
+    actingId.value = null;
   }
 }
 

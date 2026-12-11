@@ -2,9 +2,25 @@
   <div class="history">
     <van-nav-bar title="历史订单">
       <template #right>
-        <van-icon name="service-o" size="18" @click="router.push('/me')" />
+        <van-icon name="replay" size="18" @click="load" />
       </template>
     </van-nav-bar>
+
+    <!-- 跑单汇总概览卡 -->
+    <div v-if="orders.length" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 12px 0;">
+      <div style="background:var(--rider-bg-card);border-radius:12px;padding:12px 10px;text-align:center;box-shadow:var(--rider-shadow-1);">
+        <div style="font-size:18px;font-weight:700;color:var(--rider-text-1);" class="tabular-nums">{{ orders.length }}</div>
+        <div style="font-size:11px;color:var(--rider-text-3);margin-top:2px;">累计完成(单)</div>
+      </div>
+      <div style="background:var(--rider-bg-card);border-radius:12px;padding:12px 10px;text-align:center;box-shadow:var(--rider-shadow-1);">
+        <div style="font-size:18px;font-weight:700;color:var(--rider-primary);" class="tabular-nums">{{ formatMoney(totalIncome) }}</div>
+        <div style="font-size:11px;color:var(--rider-text-3);margin-top:2px;">累计到手</div>
+      </div>
+      <div style="background:var(--rider-bg-card);border-radius:12px;padding:12px 10px;text-align:center;box-shadow:var(--rider-shadow-1);">
+        <div style="font-size:18px;font-weight:700;color:#0ea5e9;" class="tabular-nums">{{ totalKm.toFixed(1) }}km</div>
+        <div style="font-size:11px;color:var(--rider-text-3);margin-top:2px;">累计里程</div>
+      </div>
+    </div>
     <div class="order-grid">
       <article class="order-card" v-for="o in orders" :key="o.orderId">
         <div class="card-head">
@@ -43,7 +59,7 @@
         <div class="card-foot">
           <div class="foot-meta">
             <span class="order-no">{{ o.orderNo }}</span>
-            <span class="time">{{ formatDateTime(o.deliveredTime || o.createdAt) }}</span>
+            <span class="time">送达于 {{ formatDateTime(o.deliveredTime || o.createdAt) }}</span>
           </div>
           <van-button
             size="mini"
@@ -67,7 +83,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { apiHistory } from '@/api';
 import { formatDistance, formatDateTime, formatMoney } from '@waimai/shared';
@@ -76,6 +92,8 @@ const router = useRouter();
 const orders = ref<any[]>([]);
 const loadFailed = ref(false);
 const failMsg = ref('加载失败');
+const totalIncome = computed(() => orders.value.reduce((s, o) => s + Number(o.riderIncome || 0), 0));
+const totalKm = computed(() => orders.value.reduce((s, o) => s + Number(o.distanceKm || 0), 0));
 
 /** 订单状态文案。必须是函数（模板按 statusText(o.status) 调用）；
  *  写成对象字面量会在 v-for 渲染时抛 "statusText is not a function"。 */

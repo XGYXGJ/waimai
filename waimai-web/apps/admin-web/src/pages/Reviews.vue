@@ -88,7 +88,9 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="createdAt" label="评价时间" width="160" />
+        <el-table-column label="评价时间" width="160">
+          <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
+        </el-table-column>
         <el-table-column label="操作" width="90" fixed="right">
           <template #default="{ row }">
             <el-button size="small" type="danger" @click.stop="remove(row)">删除</el-button>
@@ -121,7 +123,7 @@
           </el-descriptions-item>
           <el-descriptions-item label="内容">{{ current.content }}</el-descriptions-item>
           <el-descriptions-item label="商家回复">{{ current.reply || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="时间">{{ current.createdAt }}</el-descriptions-item>
+          <el-descriptions-item label="时间">{{ formatDateTime(current.createdAt) }}</el-descriptions-item>
         </el-descriptions>
         <div v-if="current.images" style="margin-top:16px;">
           <div style="font-weight:600;margin-bottom:8px;">配图</div>
@@ -145,6 +147,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import { formatDateTime } from '@waimai/shared';
 import { apiReviews, apiDeleteReview } from '@/api';
 
 const loading = ref(false);
@@ -234,8 +237,8 @@ async function load() {
     records.value = data?.records || [];
     total.value = Number(data?.total || 0);
     if (data?.stats) stats.value = data.stats;
-  } catch {
-    /* 静默 */
+  } catch (e: any) {
+    ElMessage.error(e?.message || '评价列表加载失败');
   } finally {
     loading.value = false;
   }

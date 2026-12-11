@@ -39,12 +39,12 @@
         <van-icon name="edit" size="14" />
         <span>位置信息</span>
       </h2>
-      <van-field v-model="addrKeyword" label="地址搜索" placeholder="" clearable>
+      <van-field v-model="addrKeyword" label="地址搜索" placeholder="输入小区、写字楼或商圈搜索" clearable @keyup.enter="searchAddr">
         <template #button>
           <van-button size="small" type="primary" color="var(--wm-primary)" :loading="searching" @click="searchAddr">搜索</van-button>
         </template>
       </van-field>
-      <van-field v-model="form.name" label="位置名称" placeholder="" />
+      <van-field v-model="form.name" label="位置名称" placeholder="选点后自动填充，也可自定义名称" />
       <van-field v-model="form.lng" label="经度" type="number" placeholder="点击地图选点，或手动填写" />
       <van-field v-model="form.lat" label="纬度" type="number" placeholder="点击地图选点，或手动填写" />
     </section>
@@ -61,7 +61,7 @@
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast } from 'vant';
-import { loadAmap, geocodeAddress, getSavedLocation, setSavedLocation, clearSavedLocation, locationLabel, convertWgs84ToGcj02 } from '@waimai/shared';
+import { loadAmap, geocodeAddress, reverseGeocode, getSavedLocation, setSavedLocation, clearSavedLocation, locationLabel, convertWgs84ToGcj02 } from '@waimai/shared';
 
 const router = useRouter();
 const saving = ref(false);
@@ -82,29 +82,35 @@ const form = ref<any>({
 
 const currentLabel = computed(() => locationLabel(saved.value));
 
-function setCoords(lng: number | string, lat: number | string) {
+async function setCoords(lng: number | string, lat: number | string, autoFillName = false) {
   form.value.lng = Number(lng).toFixed(6);
   form.value.lat = Number(lat).toFixed(6);
   if (marker) marker.setPosition([Number(form.value.lng), Number(form.value.lat)]);
+  if (autoFillName) {
+    try {
+      const addr = await reverseGeocode(Number(lng), Number(lat));
+      if (addr) form.value.name = addr;
+    } catch { /* ignore */ }
+  }
 }
 
 async function initMap() {
-  const ok = await loadAmap();
+  const ok = await loadAmap(['AMap.Geocoder']);
   if (!ok) {
-    mapTip.value = '未配置高德地图，请手动填写经纬度';
+    mapTip.value = '当前无法加载在线地图，可手动输入经纬度或直接返回';
     return;
   }
   amapReady.value = true;
   await nextTick();
   const el = mapEl.value;
   if (!el) return;
-  const lng = Number(form.value.lng) || 116.397128;
-  const lat = Number(form.value.lat) || 39.916527;
+  const lng = Number(form.value.lng) || 113.320;
+  const lat = Number(form.value.lat) || 23.096;
   map = new (window as any).AMap.Map(el, { zoom: 14, center: [lng, lat] });
   marker = new (window as any).AMap.Marker({ position: [lng, lat], draggable: true });
   map.add(marker);
-  map.on('click', (e: any) => setCoords(e.lnglat.lng, e.lnglat.lat));
-  marker.on('dragend', (e: any) => setCoords(e.lnglat.lng, e.lnglat.lat));
+  map.on('click', (e: any) => setCoords(e.lnglat.lng, e.lnglat.lat, true));
+  marker.on('dragend', (e: any) => setCoords(e.lnglat.lng, e.lnglat.lat, true));
 }
 
 async function searchAddr() {
@@ -119,9 +125,9 @@ async function searchAddr() {
       showToast('未找到该地址，请在地图上选点');
       return;
     }
-    setCoords(p.lng, p.lat);
+    setCoords(p.lng, p.lat, false);
     if (map) map.setZoomAndCenter(16, [p.lng, p.lat]);
-    if (!form.value.name && p.address) form.value.name = p.address;
+    form.value.name = p.address || addrKeyword.value.trim();
     showToast('已定位到该地址');
   } finally {
     searching.value = false;
@@ -137,7 +143,7 @@ function useCurrent() {
   navigator.geolocation.getCurrentPosition(
     async (pos) => {
       const gcj = await convertWgs84ToGcj02(pos.coords.longitude, pos.coords.latitude);
-      setCoords(gcj.lng, gcj.lat);
+      await setCoords(gcj.lng, gcj.lat, true);
       if (map) map.setCenter([Number(form.value.lng), Number(form.value.lat)]);
       showToast('已定位到当前位置');
     },

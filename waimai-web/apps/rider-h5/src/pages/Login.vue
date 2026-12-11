@@ -33,12 +33,12 @@
         </van-checkbox>
       </div>
       <div class="submit-wrap">
-        <van-button round block type="primary" native-type="submit" color="var(--rider-primary)" class="submit-btn">登录</van-button>
+        <van-button round block type="primary" native-type="submit" :loading="submitting" :disabled="submitting" color="var(--rider-primary)" class="submit-btn">登录</van-button>
       </div>
     </van-form>
     <div class="toggle" @click="openRegister">还没有骑手账号？去注册</div>
 
-    <van-dialog v-model:show="showRegister" title="骑手注册" show-cancel-button @confirm="register">
+    <van-dialog v-model:show="showRegister" title="骑手注册" show-cancel-button :before-close="onRegisterBeforeClose">
       <van-form style="padding: 16px">
         <van-field v-model="regPhone" label="手机号" placeholder="手机号" type="tel" maxlength="11" />
         <van-field v-model="regPassword" label="密码" placeholder="密码（至少6位）" type="password" />
@@ -51,7 +51,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRouter, useRoute } from 'vue-router';
 import { showToast } from 'vant';
 import { setAuth, apiCaptcha, buildBrandLogoSvg } from '@waimai/shared';
 import { apiLogin, apiRegister } from '@/api';
@@ -59,6 +59,7 @@ import { apiLogin, apiRegister } from '@/api';
 const brandLogoSvg = buildBrandLogoSvg('rider', 68);
 
 const router = useRouter();
+const route = useRoute();
 const phone = ref('');
 const password = ref('');
 const remember = ref(true);
@@ -67,6 +68,8 @@ const captchaType = ref('math');
 const captchaId = ref('');
 const captchaCode = ref('');
 const captchaImage = ref('');
+const captchaLoading = ref(false);
+const submitting = ref(false);
 const showRegister = ref(false);
 
 const regPhone = ref('');
@@ -74,6 +77,8 @@ const regPassword = ref('');
 const regNickname = ref('');
 
 async function refreshCaptcha() {
+  if (captchaLoading.value) return;
+  captchaLoading.value = true;
   try {
     const res = await apiCaptcha();
     captchaEnabled.value = !!res?.captchaEnabled;
@@ -81,30 +86,41 @@ async function refreshCaptcha() {
     captchaId.value = res?.captchaId || '';
     captchaImage.value = res?.image || '';
     captchaCode.value = '';
-  } catch {}
+  } catch {
+  } finally {
+    captchaLoading.value = false;
+  }
 }
 
 onMounted(refreshCaptcha);
 
 async function login() {
+  if (submitting.value) return;
+  if (!phone.value.trim() || !password.value) {
+    showToast('请输入手机号和密码');
+    return;
+  }
   if (captchaEnabled.value && !captchaCode.value.trim()) {
     showToast('请输入图形验证码');
     return;
   }
+  submitting.value = true;
   try {
     const res = await apiLogin(
-      phone.value,
+      phone.value.trim(),
       password.value,
       remember.value,
       captchaEnabled.value ? captchaId.value : undefined,
-      captchaEnabled.value ? captchaCode.value : undefined
+      captchaEnabled.value ? captchaCode.value.trim() : undefined
     );
     setAuth(res.accessToken, res.refreshToken);
     showToast('登录成功');
-    router.replace('/');
+    router.replace((route.query.redirect as string) || '/');
   } catch (e: any) {
-    showToast(e.message);
+    showToast(e?.message || '登录失败');
     await refreshCaptcha();
+  } finally {
+    submitting.value = false;
   }
 }
 
@@ -115,22 +131,26 @@ function openRegister() {
   showRegister.value = true;
 }
 
-async function register() {
-  if (!regPhone.value) {
-    showToast('请输入手机号');
-    return;
+async function onRegisterBeforeClose(action: string): Promise<boolean> {
+  if (action !== 'confirm') return true;
+  const p = regPhone.value.trim();
+  if (!/^1\d{10}$/.test(p)) {
+    showToast('请输入正确的 11 位手机号');
+    return false;
   }
   if (!regPassword.value || regPassword.value.length < 6) {
-    showToast('密码至少6位');
-    return;
+    showToast('密码至少 6 位');
+    return false;
   }
   try {
-    await apiRegister({ phone: regPhone.value, password: regPassword.value, nickname: regNickname.value, role: 'RIDER' });
+    await apiRegister({ phone: p, password: regPassword.value, nickname: regNickname.value.trim(), role: 'RIDER' });
     showToast('注册申请已提交，请等待审核');
-    phone.value = regPhone.value;
+    phone.value = p;
     password.value = regPassword.value;
+    return true;
   } catch (e: any) {
-    showToast(e.message);
+    showToast(e?.message || '注册失败');
+    return false;
   }
 }
 </script>

@@ -200,7 +200,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { showToast } from 'vant';
+import { showToast, showConfirmDialog } from 'vant';
 import {
   WsClient,
   loadAmap,
@@ -675,6 +675,15 @@ async function doPickup() {
 }
 
 async function doDeliver() {
+  try {
+    await showConfirmDialog({
+      title: '确认送达',
+      message: '请确认餐品已交付给顾客，确认送达后订单将完成且不可撤回。',
+      confirmButtonText: '确认已送达',
+    });
+  } catch {
+    return;
+  }
   acting.value = true;
   try {
     await apiDeliver(orderId);
@@ -762,7 +771,7 @@ onMounted(async () => {
   try {
     const mapOk = await loadAmap();
     if (!mapOk) {
-      statusText.value = '未配置地图 Key（管理端「系统设置」填写 map.js_key），仍在模拟上报位置';
+      statusText.value = '在线地图暂不可用，仍可正常配送并上报实时位置';
     }
     initMap();
     updateRemain();

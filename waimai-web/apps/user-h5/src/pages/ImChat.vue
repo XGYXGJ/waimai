@@ -44,7 +44,7 @@
         <div v-else class="msg-col">
           <div v-if="m.senderRole !== 'USER'" class="who">
             <span class="who-badge" :class="(m.senderRole || '').toLowerCase()">{{ roleLabel(m.senderRole) }}</span>
-            <span class="msg-time" v-if="m.createdAt">{{ m.createdAt }}</span>
+            <span class="msg-time" v-if="m.createdAt">{{ formatDateTime(m.createdAt) }}</span>
           </div>
 
           <!-- 订单卡片 -->
@@ -57,7 +57,7 @@
               <span class="oc-status">{{ orderStatusText(m.payload?.status) }}</span>
             </div>
             <div class="oc-item" v-for="(it, i) in m.payload?.items || []" :key="i">
-              <span class="oc-name">{{ it.dishName }}</span>
+              <span class="oc-name">{{ it.dishName }}<span v-if="it.specText" style="color:#ff6034;font-size:11px;">（{{ it.specText }}）</span></span>
               <span class="oc-qty">x{{ it.quantity }}</span>
             </div>
             <div class="oc-foot">
@@ -102,7 +102,7 @@
           <div v-else class="bubble">{{ m.content }}</div>
 
           <div v-if="m.senderRole === 'USER' && m.createdAt" class="msg-time msg-time--mine">
-            {{ m.createdAt }}
+            {{ formatDateTime(m.createdAt) }}
           </div>
         </div>
       </div>
@@ -114,7 +114,7 @@
         <van-icon name="photograph" size="22" />
       </button>
       <van-field v-model="text" class="im-field" placeholder="说点什么..." @keyup.enter="sendText" />
-      <van-button size="small" type="primary" round @click="sendText">发送</van-button>
+      <van-button size="small" type="primary" round :loading="sending" :disabled="!text.trim() || sending" @click="sendText">发送</van-button>
       <button class="im-tool im-tool--more" type="button" aria-label="更多操作" @click="showActions = true">
         <van-icon name="plus" size="18" />
       </button>
@@ -158,7 +158,7 @@ import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showToast, showImagePreview } from 'vant';
 import { apiImMessages, apiImSend, apiImTicketCreate, apiUpload } from '@/api';
-import { WsClient } from '@waimai/shared';
+import { WsClient, formatDateTime } from '@waimai/shared';
 
 const route = useRoute();
 const router = useRouter();
@@ -267,12 +267,12 @@ async function sendText() {
   const content = text.value.trim();
   if (!content || sending.value) return;
   sending.value = true;
-  text.value = '';
   try {
     await apiImSend(sessionId, { msgType: 'TEXT', content });
+    text.value = '';
     await loadNew();
   } catch (e: any) {
-    showToast(e.message || '发送失败');
+    showToast(e.message || '发送失败，内容已保留');
   } finally {
     sending.value = false;
   }

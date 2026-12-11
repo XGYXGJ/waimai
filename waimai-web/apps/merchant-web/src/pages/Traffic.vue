@@ -336,9 +336,7 @@ function fmtPct(v: any) {
 
 function funnelWidth(uv: number, idx: number) {
   const base = Math.max(
-    Number(funnel.value[0]?.uv || 0),
-    Number(funnel.value[1]?.uv || 0),
-    Number(funnel.value[3]?.uv || 0),
+    ...funnel.value.map((item) => Number(item?.uv || 0)),
     1
   );
   if (uv <= 0) return idx === 0 ? 4 : 0;

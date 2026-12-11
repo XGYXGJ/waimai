@@ -106,9 +106,11 @@ async function doPay() {
       phase.value = 'closed';
       failReason.value = e?.message || '支付单已关闭';
     } else {
+      // 模拟支付失败后停止自动倒计时，改为由用户手动点击重试，避免每 3 秒无限死循环扣款
+      clearTimers();
+      countdown.value = 0;
       phase.value = 'created';
-      showToast(e?.message || '模拟支付失败，请重试');
-      startCountdown(); // 重启自动支付倒计时
+      showToast(e?.message || '模拟支付失败，请手动点击重试');
     }
   } finally {
     paying.value = false;

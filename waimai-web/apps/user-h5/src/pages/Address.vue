@@ -42,7 +42,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
-import { showToast } from 'vant';
+import { showToast, showConfirmDialog } from 'vant';
 import AddressEditor from '@/components/AddressEditor.vue';
 import { apiAddresses, apiAddressDelete } from '@/api';
 
@@ -67,11 +67,16 @@ function onSaved() {
 
 async function remove(id: number) {
   try {
+    await showConfirmDialog({ title: '删除地址', message: '确定删除该收货地址吗？' });
+  } catch {
+    return;
+  }
+  try {
     await apiAddressDelete(id);
     showToast('已删除');
     load();
   } catch (e: any) {
-    showToast(e.message);
+    showToast(e.message || '删除失败');
   }
 }
 

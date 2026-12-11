@@ -26,7 +26,7 @@ router.beforeEach((to) => {
   if (to.path === '/login') return true;
   if (!hasValidSession()) {
     clearAuth();
-    return { path: '/login' };
+    return { path: '/login', query: to.fullPath && to.fullPath !== '/' ? { redirect: to.fullPath } : undefined };
   }
   return true;
 });

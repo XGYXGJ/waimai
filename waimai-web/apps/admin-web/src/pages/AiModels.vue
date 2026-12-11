@@ -191,7 +191,12 @@
         </el-form-item>
 
         <el-form-item v-if="form.provider === 'openai'" label="API Key">
-          <el-input v-model="form.apiKey" type="password" show-password placeholder="留空则调用时自动跳过" />
+          <el-input
+            v-model="form.apiKey"
+            type="password"
+            show-password
+            :placeholder="form.id ? '留空则保留原密钥不修改' : '留空则调用时自动跳过'"
+          />
         </el-form-item>
 
         <el-form-item label="超时(秒)">

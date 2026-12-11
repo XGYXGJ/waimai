@@ -38,13 +38,13 @@
           <span class="remember-text">30 天免登录</span>
         </van-checkbox>
       </div>
-      <van-button class="submit-btn" round block type="primary" native-type="submit" color="var(--wm-primary)">登录</van-button>
+      <van-button class="submit-btn" round block type="primary" native-type="submit" :loading="submitting" :disabled="submitting" color="var(--wm-primary)">登录</van-button>
       <div class="toggle" @click="openRegister">
         没有账号？去注册
       </div>
     </van-form>
 
-    <van-dialog v-model:show="showRegister" title="注册账号" show-cancel-button @confirm="onRegister" :before-close="() => true">
+    <van-dialog v-model:show="showRegister" title="注册账号" show-cancel-button :before-close="onRegisterBeforeClose">
       <van-form class="reg-form">
         <van-field v-model="regPhone" label="手机号" placeholder="手机号" type="tel" maxlength="11" :rules="[{ required: true, message: '请输入手机号' }]" />
         <van-field v-model="regPassword" label="密码" placeholder="密码（至少6位）" type="password" :rules="[{ required: true, message: '请输入密码' }]" />
@@ -72,6 +72,8 @@ const captchaType = ref('math');
 const captchaId = ref('');
 const captchaCode = ref('');
 const captchaImage = ref('');
+const captchaLoading = ref(false);
+const submitting = ref(false);
 const showRegister = ref(false);
 /** 勾选后 30 天内不用重复登录（默认勾选：C 端体验优先） */
 const remember = ref(true);
@@ -81,6 +83,8 @@ const regPassword = ref('');
 const regNickname = ref('');
 
 async function refreshCaptcha() {
+  if (captchaLoading.value) return;
+  captchaLoading.value = true;
   try {
     const res = await apiCaptcha();
     needCaptcha.value = !!res?.captchaEnabled;
@@ -90,19 +94,31 @@ async function refreshCaptcha() {
     captchaCode.value = '';
   } catch {
     /* ignore */
+  } finally {
+    captchaLoading.value = false;
   }
 }
 
 onMounted(refreshCaptcha);
 
 async function onLogin() {
+  if (submitting.value) return;
+  if (!phone.value.trim() || !password.value) {
+    showToast('请输入手机号和密码');
+    return;
+  }
+  if (needCaptcha.value && !captchaCode.value.trim()) {
+    showToast('请输入图形验证码');
+    return;
+  }
+  submitting.value = true;
   try {
     const res = await apiLogin(
-      phone.value,
+      phone.value.trim(),
       password.value,
       remember.value,
       needCaptcha.value ? captchaId.value : undefined,
-      needCaptcha.value ? captchaCode.value : undefined
+      needCaptcha.value ? captchaCode.value.trim() : undefined
     );
     setAuth(res.accessToken, res.refreshToken);
     showToast('登录成功');
@@ -111,6 +127,8 @@ async function onLogin() {
     const msg = e?.message || '登录失败';
     showToast(msg);
     await refreshCaptcha();
+  } finally {
+    submitting.value = false;
   }
 }
 
@@ -121,22 +139,26 @@ function openRegister() {
   showRegister.value = true;
 }
 
-async function onRegister() {
-  if (!regPhone.value || !regPassword.value) {
-    showToast('请填写手机号和密码');
-    return;
+async function onRegisterBeforeClose(action: string): Promise<boolean> {
+  if (action !== 'confirm') return true;
+  const p = regPhone.value.trim();
+  if (!/^1\d{10}$/.test(p)) {
+    showToast('请输入正确的 11 位手机号');
+    return false;
   }
-  if (regPassword.value.length < 6) {
-    showToast('密码至少6位');
-    return;
+  if (!regPassword.value || regPassword.value.length < 6) {
+    showToast('密码至少 6 位');
+    return false;
   }
   try {
-    await apiRegister({ phone: regPhone.value, password: regPassword.value, nickname: regNickname.value, role: 'USER' });
+    await apiRegister({ phone: p, password: regPassword.value, nickname: regNickname.value.trim(), role: 'USER' });
     showToast('注册成功，请登录');
-    phone.value = regPhone.value;
+    phone.value = p;
     password.value = regPassword.value;
+    return true;
   } catch (e: any) {
-    showToast(e.message);
+    showToast(e?.message || '注册失败');
+    return false;
   }
 }
 </script>

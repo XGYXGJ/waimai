@@ -93,6 +93,7 @@
             <el-button
               size="small"
               :type="row.status === 1 ? 'danger' : 'success'"
+              :loading="togglingId === row.id"
               @click.stop="toggle(row)"
             >
               {{ row.status === 1 ? '封禁' : '解封' }}
@@ -140,6 +141,7 @@
               size="small"
               :type="detail.user.status === 1 ? 'danger' : 'success'"
               plain
+              :loading="togglingId === detail.user.id"
               @click="toggle(detail.user)"
             >
               {{ detail.user.status === 1 ? '封禁账号' : '解除封禁' }}
@@ -241,7 +243,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { apiUsers, apiUserDetail, apiUserStatus } from '@/api';
 
 const records = ref<any[]>([]);
@@ -253,6 +255,7 @@ const statusFilter = ref<number | undefined>(undefined);
 const orderFilter = ref('all');
 const sort = ref('latest');
 const loading = ref(false);
+const togglingId = ref<number | null>(null);
 
 const drawerVisible = ref(false);
 const detailLoading = ref(false);
@@ -363,6 +366,20 @@ async function openDetail(row: any) {
 
 async function toggle(row: any) {
   const nextStatus = row.status === 1 ? 0 : 1;
+  const label = nextStatus === 0 ? '封禁账号' : '解除封禁';
+  const name = row.nickname || row.phone || `用户#${row.id}`;
+  try {
+    await ElMessageBox.confirm(
+      nextStatus === 0
+        ? `确认封禁「${name}」吗？封禁后该用户将无法登录和下单。`
+        : `确认解除对「${name}」的封禁吗？`,
+      label,
+      { type: nextStatus === 0 ? 'warning' : 'info', confirmButtonText: '确认', cancelButtonText: '取消' },
+    );
+  } catch {
+    return;
+  }
+  togglingId.value = row.id;
   try {
     await apiUserStatus(row.id, nextStatus);
     ElMessage.success(nextStatus === 0 ? '已封禁该用户' : '已解除封禁');
@@ -372,6 +389,8 @@ async function toggle(row: any) {
     }
   } catch (e: any) {
     ElMessage.error(e?.message || '操作失败');
+  } finally {
+    togglingId.value = null;
   }
 }
 

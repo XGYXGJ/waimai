@@ -95,7 +95,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
-import { ElNotification, ElMessage } from 'element-plus';
+import { ElNotification, ElMessage, ElMessageBox } from 'element-plus';
 import { hasValidSession, logoutServer, apiChangePassword, clearAuth, get, WsClient, buildBrandLogoSvg } from '@waimai/shared';
 import { apiImSessions, apiImTickets, apiMerchantOrders } from '@/api';
 
@@ -180,6 +180,7 @@ function connectWs() {
   ws.connect();
   ws.on('NEW_ORDER', (msg: any) => {
     refreshBadges();
+    window.dispatchEvent(new CustomEvent('waimai:merchant-ws', { detail: { type: 'NEW_ORDER', msg } }));
     playChime();
     ElNotification({
       title: '收到新订单',
@@ -191,6 +192,7 @@ function connectWs() {
   });
   ws.on('ORDER_STATUS', (msg: any) => {
     refreshBadges();
+    window.dispatchEvent(new CustomEvent('waimai:merchant-ws', { detail: { type: 'ORDER_STATUS', msg } }));
     if (msg?.status === 'PAID') {
       playChime();
       ElNotification({
@@ -202,8 +204,9 @@ function connectWs() {
       });
     }
   });
-  ws.on('IM_MESSAGE', () => {
+  ws.on('IM_MESSAGE', (msg: any) => {
     refreshBadges();
+    window.dispatchEvent(new CustomEvent('waimai:merchant-ws', { detail: { type: 'IM_MESSAGE', msg } }));
     if (route.path !== '/im') {
       playChime();
       ElNotification({
@@ -301,14 +304,24 @@ async function handleCommand(cmd: string) {
     return;
   }
   if (cmd === 'logout') {
+    try {
+      await ElMessageBox.confirm('确定要退出当前商户账号吗？', '退出登录', { type: 'warning' });
+    } catch {
+      return;
+    }
     await logoutServer();
     syncAuth();
     router.replace('/login');
   }
 }
 
+function onRefreshBadgesEvent() {
+  if (showShell.value) refreshBadges();
+}
+
 onMounted(() => {
   window.addEventListener('storage', syncAuth);
+  window.addEventListener('waimai:merchant-badges', onRefreshBadgesEvent);
   pollTimer = window.setInterval(() => {
     if (showShell.value) refreshBadges();
   }, 15000);
@@ -316,6 +329,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('storage', syncAuth);
+  window.removeEventListener('waimai:merchant-badges', onRefreshBadgesEvent);
   if (pollTimer) clearInterval(pollTimer);
   disconnectWs();
 });

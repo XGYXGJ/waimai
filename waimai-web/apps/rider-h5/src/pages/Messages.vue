@@ -140,7 +140,7 @@
             <div class="si-reason">{{ t.reason }}</div>
             <div class="si-foot">
               <span>单号 {{ t.orderNo || `#${t.orderId}` }}</span>
-              <span>{{ t.createdAt }}</span>
+              <span>{{ formatDateTime(t.createdAt) }}</span>
             </div>
           </div>
         </div>
@@ -154,7 +154,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { showToast } from 'vant';
-import { WsClient } from '@waimai/shared';
+import { formatDateTime } from '@waimai/shared';
 import { apiImMarkAllRead, apiImSessions, apiImTickets } from '@/api';
 
 const router = useRouter();
@@ -221,6 +221,7 @@ async function markAllRead() {
   try {
     await apiImMarkAllRead();
     sessions.value = sessions.value.map((s) => ({ ...s, unread: 0 }));
+    window.dispatchEvent(new CustomEvent('waimai:im-unread-refresh'));
     showToast('已全部标为已读');
   } catch {
     showToast('操作失败');
@@ -241,15 +242,15 @@ async function load() {
   }
 }
 
-let ws: WsClient | null = null;
+function onRiderWs() {
+  load();
+}
 onMounted(async () => {
   await load();
-  ws = new WsClient();
-  ws.connect();
-  ws.on('IM_MESSAGE', () => load());
+  window.addEventListener('waimai:rider-ws', onRiderWs);
 });
 onUnmounted(() => {
-  ws?.close();
+  window.removeEventListener('waimai:rider-ws', onRiderWs);
 });
 </script>
 
